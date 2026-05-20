@@ -245,6 +245,25 @@ void main() {
     expect(parsed.delay, equals(InputAudioTranscriptionDelay.xhigh));
   });
 
+  test('InputAudioTranscription omits unsupported whisper prompt', () {
+    const whisper = InputAudioTranscription(
+      model: AudioModel.gptRealtimeWhisper,
+      language: 'en',
+      prompt: 'Keywords: metoprolol',
+    );
+    const transcribe = InputAudioTranscription(
+      model: AudioModel.gpt4oTranscribe,
+      language: 'en',
+      prompt: 'Keywords: metoprolol',
+    );
+
+    expect(whisper.toJson(), {
+      'model': 'gpt-realtime-whisper',
+      'language': 'en',
+    });
+    expect(transcribe.toJson(), containsPair('prompt', 'Keywords: metoprolol'));
+  });
+
   test('session events parse transcription sessions', () {
     final created = RealtimeEvent.fromJson({
       'type': 'session.created',
@@ -393,6 +412,82 @@ void main() {
           validateRealtimeTranslationModel(RealtimeModel.gptRealtimeTranslate),
       returnsNormally,
     );
+    expect(
+      () =>
+          validateRealtimeTranscriptionModel(RealtimeModel.gptRealtimeWhisper),
+      returnsNormally,
+    );
+    expect(
+      () => validateRealtimeTranscriptionModel(RealtimeModel.gptRealtime2),
+      throwsArgumentError,
+    );
+  });
+
+  test('Realtime function tool parameters are optional', () {
+    final tool = RealtimeFunctionTool.fromJson({
+      'type': 'function',
+      'name': 'lookup',
+    });
+
+    expect(tool.parameters, isNull);
+    expect(tool.toJson(), {
+      'type': 'function',
+      'name': 'lookup',
+    });
+  });
+
+  test('ToolChoice parses realtime function choice shape', () {
+    final choice = ToolChoice.fromJson({
+      'type': 'function',
+      'name': 'lookup',
+    });
+
+    expect(choice, isA<ToolChoiceFunction>());
+    expect(choice.toJson(), {'type': 'function', 'name': 'lookup'});
+  });
+
+  test('Realtime function call accepts missing optional call_id', () {
+    final item = RealtimeConversationItem.fromJson({
+      'type': 'function_call',
+      'name': 'lookup',
+      'arguments': '{}',
+    }) as RealtimeFunctionCall;
+
+    expect(item.callId, isNull);
+    expect(item.toJson(), isNot(contains('call_id')));
+    expect(() => item.output('ok'), throwsStateError);
+  });
+
+  test('Realtime response input supports top-level item references', () {
+    final item = RealtimeConversationItem.fromJson({
+      'type': 'item_reference',
+      'id': 'item_123',
+    });
+    final response = RealtimeResponseOptions(input: [item]);
+
+    expect(item, isA<RealtimeItemReference>());
+    expect(response.toJson()['input'], [
+      {'type': 'item_reference', 'id': 'item_123'}
+    ]);
+  });
+
+  test('RealtimeEvent accepts response.output_item.created alias', () {
+    final event = RealtimeEvent.fromJson({
+      'type': 'response.output_item.created',
+      'event_id': 'evt_test',
+      'response_id': 'resp_test',
+      'output_index': 0,
+      'item': {
+        'type': 'message',
+        'role': 'assistant',
+        'content': [
+          {'type': 'output_text', 'text': 'hello'}
+        ],
+      },
+    });
+
+    expect(event, isA<RealtimeResponseOutputItemAddedEvent>());
+    expect(event.toJson()['type'], equals('response.output_item.added'));
   });
 
   test('standard realtime client secrets reject translation session payloads',

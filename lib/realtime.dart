@@ -121,7 +121,7 @@ class InputAudioTranscription {
     return {
       if (model != null) 'model': model!.toJson(),
       if (language != null) 'language': language,
-      if (prompt != null) 'prompt': prompt,
+      if (prompt != null && model != AudioModel.gptRealtimeWhisper) 'prompt': prompt,
       if (delay != null) 'delay': delay!.toJson(),
     };
   }
@@ -216,7 +216,17 @@ void validateRealtimeConversationModel(RealtimeModel model) {
     throw ArgumentError.value(
       model.toJson(),
       'model',
-      'Use createRealtimeTranslationWebsocket for gpt-realtime-translate and audio.input.transcription for gpt-realtime-whisper.',
+      'Use createRealtimeTranslationWebsocket for gpt-realtime-translate and createRealtimeTranscriptionWebsocket for gpt-realtime-whisper.',
+    );
+  }
+}
+
+void validateRealtimeTranscriptionModel(RealtimeModel model) {
+  if (model != RealtimeModel.gptRealtimeWhisper) {
+    throw ArgumentError.value(
+      model.toJson(),
+      'model',
+      'Realtime transcription WebSockets require gpt-realtime-whisper.',
     );
   }
 }
@@ -799,7 +809,7 @@ class RealtimeMcpTool extends RealtimeTool {
 class RealtimeFunctionTool extends RealtimeTool {
   const RealtimeFunctionTool({
     required this.name,
-    required this.parameters,
+    this.parameters,
     this.description,
   });
 
@@ -808,20 +818,20 @@ class RealtimeFunctionTool extends RealtimeTool {
   }
 
   final String name;
-  final Map<String, dynamic> parameters;
+  final Map<String, dynamic>? parameters;
   final String? description;
 
   factory RealtimeFunctionTool.fromJson(Map<String, dynamic> json) {
     return RealtimeFunctionTool(
       name: json['name'] as String,
-      parameters: Map<String, dynamic>.from(json['parameters'] as Map),
+      parameters: json['parameters'] == null ? null : Map<String, dynamic>.from(json['parameters'] as Map),
       description: json['description'] as String?,
     );
   }
   Map<String, dynamic> toJson() => {
         'type': 'function',
         'name': name,
-        'parameters': parameters,
+        if (parameters != null) 'parameters': parameters,
         if (description != null) 'description': description,
       };
 }
@@ -987,6 +997,8 @@ abstract class RealtimeEvent {
         return RealtimeResponseDoneEvent.fromJson(j);
 
       case 'response.output_item.added':
+        return RealtimeResponseOutputItemAddedEvent.fromJson(j);
+      case 'response.output_item.created':
         return RealtimeResponseOutputItemAddedEvent.fromJson(j);
       case 'response.output_item.done':
         return RealtimeResponseOutputItemDoneEvent.fromJson(j);
@@ -1451,7 +1463,7 @@ class RealtimeItemReferenceMessageContent extends RealtimeMessageContent {
 abstract class RealtimeConversationItem {
   const RealtimeConversationItem(this.type);
 
-  final String type; // message, function_call, function_call_output
+  final String type; // message, item_reference, function_call, function_call_output
 
   static RealtimeConversationItem fromJson(Map<String, dynamic> m) {
     /* ---------- local helper – clone of the parser you already use -------- */
@@ -1465,6 +1477,8 @@ abstract class RealtimeConversationItem {
               .map<RealtimeMessageContent>((m) => RealtimeMessageContent.fromJson(m as Map<String, dynamic>))
               .toList(),
         );
+      case 'item_reference':
+        return RealtimeItemReference(itemId: m['id'] as String);
       case 'function_call':
         return RealtimeFunctionCall(
           id: m['id'],
@@ -1582,23 +1596,38 @@ class RealtimeMessageItem extends RealtimeConversationItem {
       };
 }
 
+class RealtimeItemReference extends RealtimeConversationItem {
+  RealtimeItemReference({required this.itemId}) : super('item_reference');
+
+  final String itemId;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'id': itemId,
+      };
+}
+
 class RealtimeFunctionCall extends RealtimeConversationItem {
   RealtimeFunctionCall({
     this.id,
     required this.name,
     required this.arguments,
-    required this.callId,
+    this.callId,
     required this.status,
   }) : super('function_call');
 
   final String? id;
   final String name;
   final String arguments;
-  final String callId;
+  final String? callId;
   final String status;
 
   RealtimeFunctionCallOutput output(String output, {String? status}) {
-    return RealtimeFunctionCallOutput(callId: callId, output: output, status: status);
+    if (callId == null) {
+      throw StateError('Cannot create function_call_output without function_call.call_id.');
+    }
+    return RealtimeFunctionCallOutput(callId: callId!, output: output, status: status);
   }
 
   @override
@@ -1607,7 +1636,7 @@ class RealtimeFunctionCall extends RealtimeConversationItem {
         if (id != null) 'id': id,
         'name': name,
         'arguments': arguments,
-        'call_id': callId,
+        if (callId != null) 'call_id': callId,
         'status': status,
       };
 }

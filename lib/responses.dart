@@ -2127,6 +2127,8 @@ abstract class ToolChoice {
         return const ToolChoiceMcp();
       case 'image_generation':
         return const ToolChoiceImageGeneration();
+      case 'function':
+        return ToolChoiceFunction(name: map['name'] as String);
       case 'function_tool':
         return ToolChoiceFunction(name: map['name'] as String);
       default:

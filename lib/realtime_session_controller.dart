@@ -16,7 +16,11 @@ class RealtimeSessionException implements Exception {
 }
 
 abstract class RealtimeSessionController {
-  RealtimeSessionController({BaseRealtimeSession? session, List<RealtimeFunctionToolHandler>? initialTools}) : _session = session {
+  RealtimeSessionController({
+    BaseRealtimeSession? session,
+    BaseRealtimeSession? initialSession,
+    List<RealtimeFunctionToolHandler>? initialTools,
+  }) : _session = session {
     _sub = serverEvents.listen(_handleSessionEvents);
     if (initialTools != null) {
       for (final tool in initialTools) {
@@ -28,6 +32,9 @@ abstract class RealtimeSessionController {
     }
 
     _ready.future.then((_) {
+      if (initialSession != null) {
+        send(SessionUpdateEvent(session: initialSession));
+      }
       if (initialTools != null) {
         send(SessionUpdateEvent(session: RealtimeSession(tools: [...initialTools.map((t) => t.metadata)])));
       }
@@ -140,13 +147,16 @@ abstract class RealtimeFunctionToolHandler extends RealtimeToolHandler<RealtimeF
         return (controller) async {
           final item = e.item as RealtimeFunctionCall;
           if (item.name == metadata.name) {
+            if (item.callId == null) {
+              return;
+            }
             try {
               final output = await _doCall(controller, item);
               controller.send(RealtimeConversationItemCreateEvent(item: output, previousItemId: item.id));
               controller.send(RealtimeResponseCreateEvent(response: RealtimeResponseOptions()));
             } catch (err) {
               controller.send(RealtimeConversationItemCreateEvent(
-                  item: RealtimeFunctionCallOutput(callId: item.callId, output: "Error: ${err}", status: "failed"),
+                  item: RealtimeFunctionCallOutput(callId: item.callId!, output: "Error: ${err}", status: "incomplete"),
                   previousItemId: item.id));
               controller.send(RealtimeResponseCreateEvent(response: RealtimeResponseOptions()));
             }

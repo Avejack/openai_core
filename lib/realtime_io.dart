@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'audio.dart';
 import 'openai_client.dart';
 import 'realtime.dart';
 import 'realtime_session_controller.dart';
@@ -37,6 +38,53 @@ extension RealtimeIO on OpenAIClient {
     return WebsocketRealtimeSessionController(webSocket: ws, initialTools: initialTools);
   }
 
+  Future<WebsocketRealtimeSessionController> createRealtimeTranscriptionWebsocket({
+    required String token,
+    RealtimeModel model = RealtimeModel.gptRealtimeWhisper,
+    String? orgId,
+    String? projectId,
+    String? safetyIdentifier,
+    AudioFormat? inputAudioFormat,
+    NoiseReduction? inputAudioNoiseReduction,
+    InputAudioTranscription? inputAudioTranscription = const InputAudioTranscription(model: AudioModel.gptRealtimeWhisper),
+    TurnDetection? turnDetection,
+    List<String>? include,
+  }) async {
+    validateRealtimeTranscriptionModel(model);
+    final url = baseUrl.resolve("realtime").replace(
+      scheme: baseUrl.scheme.replaceFirst("http", "ws"),
+      queryParameters: {"model": model.toJson()},
+    );
+
+    final headers = getHeaders({})!;
+    headers["Authorization"] = "Bearer " + token;
+    if (orgId != null) {
+      headers["OpenAI-Organization"] = orgId;
+    }
+    if (projectId != null) {
+      headers["OpenAI-Project"] = projectId;
+    }
+    if (safetyIdentifier != null) {
+      headers["OpenAI-Safety-Identifier"] = safetyIdentifier;
+    }
+
+    final ws = await WebSocket.connect(url.toString(), headers: headers);
+    return WebsocketRealtimeSessionController(
+      webSocket: ws,
+      initialSession: RealtimeTranscriptionSession(
+        include: include,
+        audio: RealtimeSessionAudio(
+          input: RealtimeSessionAudioInput(
+            format: inputAudioFormat,
+            noiseReduction: inputAudioNoiseReduction,
+            transcription: inputAudioTranscription,
+            turnDetection: turnDetection,
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<WebsocketRealtimeSessionController> createRealtimeTranslationWebsocket({
     required String token,
     RealtimeModel model = RealtimeModel.gptRealtimeTranslate,
@@ -68,7 +116,7 @@ extension RealtimeIO on OpenAIClient {
 }
 
 class WebsocketRealtimeSessionController extends RealtimeSessionController {
-  WebsocketRealtimeSessionController({required this.webSocket, super.initialTools}) {
+  WebsocketRealtimeSessionController({required this.webSocket, super.initialTools, super.initialSession}) {
     _eventLoop();
   }
 
@@ -93,6 +141,19 @@ class WebsocketRealtimeSessionController extends RealtimeSessionController {
   }
 
   final WebSocket webSocket;
+
+  Future<TranslationSessionClosedEvent> closeTranslationSession({
+    String? eventId,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final closed = serverEvents.where((event) => event is TranslationSessionClosedEvent).cast<TranslationSessionClosedEvent>().first;
+    send(TranslationSessionCloseEvent(eventId: eventId));
+    try {
+      return await closed.timeout(timeout);
+    } finally {
+      dispose();
+    }
+  }
 
   @override
   void send(RealtimeEvent event) {
