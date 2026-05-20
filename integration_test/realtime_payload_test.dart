@@ -84,6 +84,97 @@ void main() {
     client.close();
   });
 
+  test('response.created parses as server event with response payload', () {
+    final event = RealtimeEvent.fromJson({
+      'type': 'response.created',
+      'event_id': 'evt_test',
+      'response': {
+        'id': 'resp_test',
+        'object': 'realtime.response',
+        'status': 'in_progress',
+      },
+    });
+
+    expect(event, isA<RealtimeResponseCreatedEvent>());
+    final created = event as RealtimeResponseCreatedEvent;
+    expect(created.response.id, equals('resp_test'));
+  });
+
+  test('response.create accepts bare documented shape', () {
+    final event = RealtimeEvent.fromJson({'type': 'response.create'});
+
+    expect(event, isA<RealtimeResponseCreateEvent>());
+    expect((event as RealtimeResponseCreateEvent).response, isNull);
+    expect(event.toJson(), equals({'type': 'response.create'}));
+  });
+
+  test('RealtimeEvent preserves unknown event payloads', () {
+    final event = RealtimeEvent.fromJson({
+      'type': 'server.future_event',
+      'value': 42,
+    });
+
+    expect(event, isA<RealtimeUnknownEvent>());
+    expect(event.toJson(), containsPair('value', 42));
+  });
+
+  test('RealtimeMessageContent supports input_image', () {
+    final content = RealtimeMessageContent.fromJson({
+      'type': 'input_image',
+      'image_url': 'https://example.test/image.png',
+      'detail': 'high',
+    });
+
+    expect(content, isA<RealtimeInputImage>());
+    expect(content.toJson(), {
+      'type': 'input_image',
+      'image_url': 'https://example.test/image.png',
+      'detail': 'high',
+    });
+  });
+
+  test('RealtimeResponseUsage allows partial usage payloads', () {
+    final usage = RealtimeResponseUsage.fromJson({
+      'input_tokens': 12,
+    });
+
+    expect(usage.totalTokens, isNull);
+    expect(usage.inputTokens, equals(12));
+    expect(usage.outputTokens, isNull);
+    expect(usage.toJson(), equals({'input_tokens': 12}));
+  });
+
+  test('CreateRealtimeClientSecretResponse parses top-level session shape', () {
+    final parsed = CreateRealtimeClientSecretResponse.fromJson({
+      'id': 'sess_test',
+      'object': 'realtime.session',
+      'model': 'gpt-realtime-2',
+      'include': ['item.input_audio_transcription.logprobs'],
+      'client_secret': {
+        'value': 'ek_test',
+        'expires_at': 123,
+      },
+    });
+
+    final session = parsed.session as RealtimeSession;
+    expect(parsed.value, equals('ek_test'));
+    expect(parsed.expiresAt, equals(123));
+    expect(session.id, equals('sess_test'));
+    expect(
+        session.include, equals(['item.input_audio_transcription.logprobs']));
+  });
+
+  test('RealtimeSession serializes include and omits server-only id', () {
+    final session = RealtimeSession(
+      id: 'sess_test',
+      include: const ['item.input_audio_transcription.logprobs'],
+    );
+
+    expect(session.toJson(), isNot(contains('id')));
+    expect(session.toJson(),
+        containsPair('include', ['item.input_audio_transcription.logprobs']));
+  });
+
   test('createRealtimeClientSecret keeps nullable GA fields omitted by default',
       () async {
     late Map<String, dynamic> requestBody;

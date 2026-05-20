@@ -558,8 +558,10 @@ class SpeechVoice extends JsonEnum {
   static const coral = SpeechVoice('coral');
   static const echo = SpeechVoice('echo');
   static const fable = SpeechVoice('fable');
+  static const marin = SpeechVoice('marin');
   static const onyx = SpeechVoice('onyx');
   static const nova = SpeechVoice('nova');
+  static const cedar = SpeechVoice('cedar');
   static const sage = SpeechVoice('sage');
   static const shimmer = SpeechVoice('shimmer');
   static const verse = SpeechVoice('verse');

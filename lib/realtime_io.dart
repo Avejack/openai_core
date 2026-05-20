@@ -12,10 +12,11 @@ extension RealtimeIO on OpenAIClient {
       String? callId,
       String? orgId,
       String? projectId,
+      String? safetyIdentifier,
       List<RealtimeFunctionToolHandler>? initialTools}) async {
     final url = baseUrl.resolve("realtime").replace(
         scheme: baseUrl.scheme.replaceFirst("http", "ws"),
-        queryParameters: {if (callId != null) "callId": callId, "model": model.toJson()});
+        queryParameters: {if (callId != null) "call_id": callId, "model": model.toJson()});
 
     final headers = getHeaders({});
 
@@ -25,6 +26,9 @@ extension RealtimeIO on OpenAIClient {
     }
     if (projectId != null) {
       headers["OpenAI-Project"] = projectId;
+    }
+    if (safetyIdentifier != null) {
+      headers["OpenAI-Safety-Identifier"] = safetyIdentifier;
     }
 
     final ws = await WebSocket.connect(url.toString(), headers: headers);
@@ -50,7 +54,11 @@ class WebsocketRealtimeSessionController extends RealtimeSessionController {
         break;
       }
 
-      serverEventsController.add(RealtimeEvent.fromJson(jsonDecode(event)));
+      try {
+        serverEventsController.add(RealtimeEvent.fromJson(jsonDecode(event)));
+      } catch (err, stackTrace) {
+        serverEventsController.addError(err, stackTrace);
+      }
     }
   }
 

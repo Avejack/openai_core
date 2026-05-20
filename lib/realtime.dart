@@ -183,6 +183,11 @@ class RealtimeSessionType extends JsonEnum {
 class RealtimeModel extends JsonEnum {
   /// GA speech-in/speech-out model.
   static const gptRealtime = RealtimeModel('gpt-realtime');
+  static const gptRealtime2 = RealtimeModel('gpt-realtime-2');
+  static const gptRealtime15 = RealtimeModel('gpt-realtime-1.5');
+  static const gptRealtimeMini = RealtimeModel('gpt-realtime-mini');
+  static const gptRealtimeTranslate = RealtimeModel('gpt-realtime-translate');
+  static const gptRealtimeWhisper = RealtimeModel('gpt-realtime-whisper');
 
   const RealtimeModel(super.value);
 
@@ -725,7 +730,7 @@ abstract class RealtimeEvent {
   Map<String, dynamic> toJson();
 
   /// Parse an arbitrary WebSocket JSON payload into the specific `RealtimeEvent`
-  /// implementation for that `type`. Throws if the `type` is missing or unknown.
+  /// implementation for that `type`.
   static RealtimeEvent fromJson(Map<String, dynamic> j) {
     final String type = j['type'] as String? ?? (throw ArgumentError('RealtimeEvent JSON is missing a "type" field'));
 
@@ -801,7 +806,7 @@ abstract class RealtimeEvent {
       /* ── server → client : response-level ────────────────────────────── */
 
       case 'response.created':
-        return RealtimeResponseCreateEvent.fromJson(j);
+        return RealtimeResponseCreatedEvent.fromJson(j);
       case 'response.done':
         return RealtimeResponseDoneEvent.fromJson(j);
 
@@ -889,9 +894,26 @@ abstract class RealtimeEvent {
 
       /* ── unknown / future-proofing ───────────────────────────────────── */
       default:
-        throw ArgumentError('Unknown realtime event type "$type"');
+        return RealtimeUnknownEvent.fromJson(j);
     }
   }
+}
+
+class RealtimeUnknownEvent extends RealtimeEvent {
+  RealtimeUnknownEvent({
+    required String type,
+    required this.payload,
+  }) : super(type);
+
+  factory RealtimeUnknownEvent.fromJson(Map<String, dynamic> j) => RealtimeUnknownEvent(
+        type: j['type'] as String,
+        payload: Map<String, dynamic>.from(j),
+      );
+
+  final Map<String, dynamic> payload;
+
+  @override
+  Map<String, dynamic> toJson() => payload;
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -1128,6 +1150,11 @@ abstract class RealtimeMessageContent {
           audioB64: c['audio'],
           transcript: c['transcript'],
         );
+      case 'input_image':
+        return RealtimeInputImage(
+          imageUrl: c['image_url'],
+          detail: c['detail'],
+        );
 
       case 'audio':
       case 'output_audio':
@@ -1169,6 +1196,18 @@ class RealtimeInputAudio extends RealtimeMessageContent {
         'type': type,
         'audio': audioB64,
         if (transcript != null) 'transcript': transcript,
+      };
+}
+
+class RealtimeInputImage extends RealtimeMessageContent {
+  RealtimeInputImage({required this.imageUrl, this.detail}) : super('input_image');
+  final String imageUrl;
+  final String? detail;
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'image_url': imageUrl,
+        if (detail != null) 'detail': detail,
       };
 }
 
@@ -1517,25 +1556,25 @@ class RealtimeResponseOptions {
 class RealtimeResponseCreateEvent extends RealtimeEvent {
   RealtimeResponseCreateEvent({
     this.eventId,
-    required this.response,
+    this.response,
   }) : super('response.create');
 
   /* ---------- factory ---------- */
   factory RealtimeResponseCreateEvent.fromJson(Map<String, dynamic> j) => RealtimeResponseCreateEvent(
         eventId: j['event_id'],
-        response: RealtimeResponseOptions.fromJson(j['response'] as Map<String, dynamic>),
+        response: j['response'] == null ? null : RealtimeResponseOptions.fromJson(j['response'] as Map<String, dynamic>),
       );
 
   /* ---------- data ---------- */
   final String? eventId;
-  final RealtimeResponseOptions response;
+  final RealtimeResponseOptions? response;
 
   /* ---------- serialise ---------- */
   @override
   Map<String, dynamic> toJson() => {
         'type': type, // "response.create"
         if (eventId != null) 'event_id': eventId,
-        'response': response.toJson(),
+        if (response != null) 'response': response!.toJson(),
       };
 }
 
@@ -1772,17 +1811,17 @@ class ResponseOutputTokenDetails {
 /// Usage statistics for a `RealtimeResponse`.
 class RealtimeResponseUsage {
   const RealtimeResponseUsage({
-    required this.totalTokens,
-    required this.inputTokens,
-    required this.outputTokens,
+    this.totalTokens,
+    this.inputTokens,
+    this.outputTokens,
     this.inputTokenDetails,
     this.outputTokenDetails,
   });
 
   factory RealtimeResponseUsage.fromJson(Map<String, dynamic> j) => RealtimeResponseUsage(
-        totalTokens: (j['total_tokens'] as num).toInt(),
-        inputTokens: (j['input_tokens'] as num).toInt(),
-        outputTokens: (j['output_tokens'] as num).toInt(),
+        totalTokens: (j['total_tokens'] as num?)?.toInt(),
+        inputTokens: (j['input_tokens'] as num?)?.toInt(),
+        outputTokens: (j['output_tokens'] as num?)?.toInt(),
         inputTokenDetails:
             j['input_token_details'] == null ? null : ResponseInputTokenDetails.fromJson(j['input_token_details'] as Map<String, dynamic>),
         outputTokenDetails: j['output_token_details'] == null
@@ -1790,16 +1829,16 @@ class RealtimeResponseUsage {
             : ResponseOutputTokenDetails.fromJson(j['output_token_details'] as Map<String, dynamic>),
       );
 
-  final int totalTokens;
-  final int inputTokens;
-  final int outputTokens;
+  final int? totalTokens;
+  final int? inputTokens;
+  final int? outputTokens;
   final ResponseInputTokenDetails? inputTokenDetails;
   final ResponseOutputTokenDetails? outputTokenDetails;
 
   Map<String, dynamic> toJson() => {
-        'total_tokens': totalTokens,
-        'input_tokens': inputTokens,
-        'output_tokens': outputTokens,
+        if (totalTokens != null) 'total_tokens': totalTokens,
+        if (inputTokens != null) 'input_tokens': inputTokens,
+        if (outputTokens != null) 'output_tokens': outputTokens,
         if (inputTokenDetails != null) 'input_token_details': inputTokenDetails!.toJson(),
         if (outputTokenDetails != null) 'output_token_details': outputTokenDetails!.toJson(),
       };
@@ -3232,16 +3271,24 @@ class CreateRealtimeClientSecretResponse {
   final BaseRealtimeSession session;
 
   factory CreateRealtimeClientSecretResponse.fromJson(Map<String, dynamic> j) {
-    // Be lenient: support both top-level {value, expires_at} and nested {client_secret:{…}}
+    // Be lenient: support both /client_secrets and legacy /sessions shapes.
     final String? value = (j['value'] as String?) ?? (j['client_secret'] is Map ? (j['client_secret']['value'] as String?) : null);
     final int? expiresAt = (j['expires_at'] as int?) ?? (j['client_secret'] is Map ? (j['client_secret']['expires_at'] as int?) : null);
 
     if (value == null || expiresAt == null) {
       throw FormatException('Unexpected client secret response: missing value/expires_at.');
     }
-    final sessionJson = j['session'];
-    if (sessionJson is! Map<String, dynamic>) {
-      throw FormatException('Unexpected client secret response: missing session.');
+    final Map<String, dynamic> sessionJson;
+    if (j['session'] is Map<String, dynamic>) {
+      sessionJson = Map<String, dynamic>.from(j['session'] as Map<String, dynamic>);
+    } else {
+      sessionJson = Map<String, dynamic>.from(j)..remove('client_secret');
+      final object = sessionJson['object'] as String?;
+      sessionJson.putIfAbsent('type', () {
+        if (object == 'realtime.session') return 'realtime';
+        if (object == 'realtime.transcription_session') return 'transcription';
+        return null;
+      });
     }
 
     final sessionType = sessionJson['type'] as String?;
@@ -3289,7 +3336,6 @@ abstract class BaseRealtimeSession {
   final num? temperature;
 
   Map<String, dynamic> toJson() => {
-        if (id != null) 'id': id,
         if (model != null) 'model': model?.toJson(),
         if (instructions != null) 'instructions': instructions,
         if (tools != null) 'tools': tools!.map((t) => t.toJson()).toList(),
@@ -3314,6 +3360,7 @@ class RealtimeSession extends BaseRealtimeSession {
     super.tracing,
     this.truncation,
     this.prompt,
+    this.include,
   }) : super(object: 'realtime.session');
 
   final dynamic maxOutputTokens;
@@ -3322,6 +3369,7 @@ class RealtimeSession extends BaseRealtimeSession {
   final RealtimeSessionAudio? audio;
   final RealtimeTruncation? truncation;
   final Prompt? prompt;
+  final List<String>? include;
 
   RealtimeSession copyWith({
     String? id,
@@ -3337,6 +3385,7 @@ class RealtimeSession extends BaseRealtimeSession {
     Tracing? tracing,
     RealtimeTruncation? truncation,
     Prompt? prompt,
+    List<String>? include,
   }) {
     return RealtimeSession(
       id: id ?? this.id,
@@ -3350,6 +3399,7 @@ class RealtimeSession extends BaseRealtimeSession {
       tracing: tracing ?? this.tracing,
       truncation: truncation ?? this.truncation,
       prompt: prompt ?? this.prompt,
+      include: include ?? this.include,
     );
   }
 
@@ -3371,6 +3421,7 @@ class RealtimeSession extends BaseRealtimeSession {
         tracing: j['tracing'] == null ? null : Tracing.fromJson(j['tracing']),
         truncation: j['truncation'] == null ? null : RealtimeTruncation.fromJson(j['truncation']),
         prompt: j['prompt'] == null ? null : Prompt.fromJson(j['prompt']),
+        include: (j['include'] as List?)?.cast<String>(),
       );
 
   @override
@@ -3382,6 +3433,7 @@ class RealtimeSession extends BaseRealtimeSession {
       if (outputModalities != null) "output_modalities": outputModalities!.map((e) => e.toJson()).toList(),
       if (truncation != null) 'truncation': truncation!.toJson(),
       if (prompt != null) 'prompt': prompt!.toJson(),
+      if (include != null) 'include': include,
     });
 }
 
