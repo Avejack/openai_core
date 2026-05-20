@@ -158,6 +158,38 @@ void main() {
     expect(usage.toJson(), equals({'input_tokens': 12}));
   });
 
+  test('RealtimeResponseUsage allows partial token detail payloads', () {
+    final usage = RealtimeResponseUsage.fromJson({
+      'input_token_details': {
+        'audio_tokens': 7,
+        'cached_tokens_details': {
+          'text_tokens': 3,
+        },
+      },
+      'output_token_details': {
+        'audio_tokens': 11,
+      },
+    });
+
+    expect(usage.inputTokenDetails?.audioTokens, equals(7));
+    expect(usage.inputTokenDetails?.textTokens, isNull);
+    expect(usage.inputTokenDetails?.cachedTokensDetails?.textTokens, equals(3));
+    expect(usage.inputTokenDetails?.cachedTokensDetails?.audioTokens, isNull);
+    expect(usage.outputTokenDetails?.audioTokens, equals(11));
+    expect(usage.outputTokenDetails?.textTokens, isNull);
+    expect(usage.toJson(), {
+      'input_token_details': {
+        'audio_tokens': 7,
+        'cached_tokens_details': {
+          'text_tokens': 3,
+        },
+      },
+      'output_token_details': {
+        'audio_tokens': 11,
+      },
+    });
+  });
+
   test('CreateRealtimeClientSecretResponse parses top-level session shape', () {
     final parsed = CreateRealtimeClientSecretResponse.fromJson({
       'id': 'sess_test',
@@ -325,6 +357,66 @@ void main() {
 
     expect(response.toJson(), containsPair('parallel_tool_calls', false));
     expect(response.toJson()['reasoning'], equals({'effort': 'high'}));
+  });
+
+  test('realtime output_modalities must be audio-only or text-only', () {
+    expect(
+      () => RealtimeSession(
+          outputModalities: const [Modality.audio, Modality.text]),
+      throwsArgumentError,
+    );
+    expect(
+      () =>
+          RealtimeResponseOptions(outputModalities: const [Modality('video')]),
+      throwsArgumentError,
+    );
+
+    expect(
+      RealtimeSession(outputModalities: const [Modality.audio])
+          .toJson()['output_modalities'],
+      equals(['audio']),
+    );
+    expect(
+      RealtimeResponseOptions(outputModalities: const [Modality.text])
+          .toJson()['output_modalities'],
+      equals(['text']),
+    );
+  });
+
+  test(
+      'realtime client helpers reject invalid output_modalities before sending',
+      () async {
+    final client = OpenAIClient(
+      apiKey: 'test-key',
+      httpClient: MockClient((request) async {
+        fail('request should not be sent with invalid output_modalities');
+      }),
+    );
+
+    await expectLater(
+      client.createRealtimeClientSecret(
+        outputModalities: const [Modality.audio, Modality.text],
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      client.createRealtimeClientSecret(
+        sessionJson: {
+          'type': 'realtime',
+          'output_modalities': ['audio', 'text'],
+        },
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      client.createCall(
+        sdp: 'v=0',
+        outputModalities: const [Modality.audio, Modality.text],
+      ),
+      throwsArgumentError,
+    );
+
+    client.close();
   });
 
   test('createRealtimeClientSecret includes reasoning and parallel_tool_calls',
@@ -532,23 +624,19 @@ void main() {
     ]);
   });
 
-  test('RealtimeEvent accepts response.output_item.created alias', () {
-    final event = RealtimeEvent.fromJson({
-      'type': 'response.output_item.created',
-      'event_id': 'evt_test',
-      'response_id': 'resp_test',
-      'output_index': 0,
-      'item': {
-        'type': 'message',
-        'role': 'assistant',
-        'content': [
-          {'type': 'output_text', 'text': 'hello'}
-        ],
-      },
-    });
+  test('RealtimeEvent no longer maps beta response event names to GA classes',
+      () {
+    for (final type in const [
+      'response.output_item.created',
+      'response.text.delta',
+      'response.audio.delta',
+      'response.audio_transcript.delta',
+    ]) {
+      final event = RealtimeEvent.fromJson({'type': type});
 
-    expect(event, isA<RealtimeResponseOutputItemAddedEvent>());
-    expect(event.toJson()['type'], equals('response.output_item.added'));
+      expect(event, isA<RealtimeUnknownEvent>(), reason: type);
+      expect(event.toJson()['type'], equals(type));
+    }
   });
 
   test('standard realtime client secrets reject translation session payloads',

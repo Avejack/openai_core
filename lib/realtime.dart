@@ -64,6 +64,33 @@ class Modality extends JsonEnum {
   static Modality fromJson(String raw) => Modality(raw);
 }
 
+List<Modality>? _validateRealtimeOutputModalities(
+  List<Modality>? modalities, {
+  String fieldName = 'outputModalities',
+}) {
+  if (modalities == null) return null;
+
+  final values = modalities.map((m) => m.toJson()).toList(growable: false);
+  final isValid = values.length == 1 && (values[0] == Modality.audio.value || values[0] == Modality.text.value);
+  if (!isValid) {
+    throw ArgumentError.value(values, fieldName, 'must be exactly ["audio"] or ["text"].');
+  }
+
+  return modalities;
+}
+
+void _validateRealtimeOutputModalitiesJson(Map<String, dynamic> json, String fieldName) {
+  final raw = json['output_modalities'];
+  if (raw == null) return;
+  if (raw is! List) {
+    throw ArgumentError.value(raw, fieldName, 'must be exactly ["audio"] or ["text"].');
+  }
+  _validateRealtimeOutputModalities(
+    raw.map((m) => Modality.fromJson(m as String)).toList(growable: false),
+    fieldName: fieldName,
+  );
+}
+
 // ── VO object wrappers ───────────────────────────────────────────────────
 class ClientSecret {
   const ClientSecret({required this.value, required this.expiresAt});
@@ -391,12 +418,13 @@ extension RealtimeAPI on OpenAIClient {
     double? temperature,
   }) async {
     if (model != null) validateRealtimeConversationModel(model);
+    final validatedOutputModalities = _validateRealtimeOutputModalities(outputModalities);
     final session = <String, dynamic>{
       'type': type.toJson(),
       if (model != null) 'model': model.toJson(),
       if (instructions != null) 'instructions': instructions,
       if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
-      if (outputModalities != null) 'output_modalities': outputModalities.map((m) => m.toJson()).toList(),
+      if (validatedOutputModalities != null) 'output_modalities': validatedOutputModalities.map((m) => m.toJson()).toList(),
       if (tools != null) 'tools': tools.map((t) => t.toJson()).toList(),
       if (toolChoice != null) 'tool_choice': toolChoice.toJson(),
       if (parallelToolCalls != null) 'parallel_tool_calls': parallelToolCalls,
@@ -485,12 +513,13 @@ extension RealtimeAPI on OpenAIClient {
     dynamic truncation, // "auto" or {type:"retention_ratio", retention_ratio:0.5}
   }) async {
     if (model != null) validateRealtimeConversationModel(model);
+    final validatedOutputModalities = _validateRealtimeOutputModalities(outputModalities);
     final payload = <String, dynamic>{
       'type': sessionType, // must be "realtime"
       if (model != null) 'model': model.toJson(),
       if (instructions != null) 'instructions': instructions,
       if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
-      if (outputModalities != null) 'output_modalities': outputModalities.map((m) => m.toJson()).toList(),
+      if (validatedOutputModalities != null) 'output_modalities': validatedOutputModalities.map((m) => m.toJson()).toList(),
       if (tools != null) 'tools': tools.map((t) => t.toJson()).toList(),
       if (toolChoice != null) 'tool_choice': toolChoice.toJson(),
       if (parallelToolCalls != null) 'parallel_tool_calls': parallelToolCalls,
@@ -610,6 +639,10 @@ extension RealtimeAPI on OpenAIClient {
     if (sessionJson == null && sessionType == 'transcription' && turnDetection != null && !turnDetection.isDisabled) {
       throw ArgumentError('gpt-realtime-whisper transcription sessions require turn_detection to be omitted or disabled.');
     }
+    if (sessionJson != null) {
+      _validateRealtimeOutputModalitiesJson(sessionJson, 'sessionJson.output_modalities');
+    }
+    final validatedOutputModalities = _validateRealtimeOutputModalities(outputModalities);
 
     // Build payload
     final payload = <String, dynamic>{};
@@ -637,8 +670,8 @@ extension RealtimeAPI on OpenAIClient {
 
       // Modalities: For realtime sessions, server defaults to ["audio"].
       // You may set ["text"] to disable audio output (cannot request both).
-      if (outputModalities != null && sessionType == 'realtime') {
-        session['output_modalities'] = outputModalities.map((m) => m.toJson()).toList();
+      if (validatedOutputModalities != null && sessionType == 'realtime') {
+        session['output_modalities'] = validatedOutputModalities.map((m) => m.toJson()).toList();
       }
       if (include != null) session['include'] = include;
 
@@ -1001,8 +1034,6 @@ abstract class RealtimeEvent {
 
       case 'response.output_item.added':
         return RealtimeResponseOutputItemAddedEvent.fromJson(j);
-      case 'response.output_item.created':
-        return RealtimeResponseOutputItemAddedEvent.fromJson(j);
       case 'response.output_item.done':
         return RealtimeResponseOutputItemDoneEvent.fromJson(j);
 
@@ -1010,21 +1041,6 @@ abstract class RealtimeEvent {
         return RealtimeResponseContentPartAddedEvent.fromJson(j);
       case 'response.content_part.done':
         return RealtimeResponseContentPartDoneEvent.fromJson(j);
-
-      case 'response.text.delta':
-        return RealtimeResponseTextDeltaEvent.fromJson(j);
-      case 'response.text.done':
-        return RealtimeResponseTextDoneEvent.fromJson(j);
-
-      case 'response.audio_transcript.delta':
-        return RealtimeResponseAudioTranscriptDeltaEvent.fromJson(j);
-      case 'response.audio_transcript.done':
-        return RealtimeResponseAudioTranscriptDoneEvent.fromJson(j);
-
-      case 'response.audio.delta':
-        return RealtimeResponseAudioDeltaEvent.fromJson(j);
-      case 'response.audio.done':
-        return RealtimeResponseAudioDoneEvent.fromJson(j);
 
       case 'response.function_call_arguments.delta':
         return RealtimeResponseFunctionCallArgumentsDeltaEvent.fromJson(j);
@@ -1754,14 +1770,14 @@ class RealtimeResponseOptions {
     this.instructions,
     this.maxOutputTokens, // int | "inf"
     this.metadata,
-    this.outputModalities,
+    List<Modality>? outputModalities,
     this.audio,
     this.prompt,
     this.toolChoice,
     this.tools,
     this.parallelToolCalls,
     this.reasoning,
-  });
+  }) : outputModalities = _validateRealtimeOutputModalities(outputModalities);
 
   /* ---------- factory fromJson ---------- */
   factory RealtimeResponseOptions.fromJson(Map<String, dynamic> j) => RealtimeResponseOptions(
@@ -1999,58 +2015,58 @@ class TranscriptionUsageDuration extends TranscriptionUsage {
 /// Details about cached tokens used as input for a response.
 class CachedTokenDetails {
   const CachedTokenDetails({
-    required this.textTokens,
-    required this.imageTokens,
-    required this.audioTokens,
+    this.textTokens,
+    this.imageTokens,
+    this.audioTokens,
   });
 
   factory CachedTokenDetails.fromJson(Map<String, dynamic> j) => CachedTokenDetails(
-        textTokens: (j['text_tokens'] as num).toInt(),
-        imageTokens: (j['image_tokens'] as num).toInt(),
-        audioTokens: (j['audio_tokens'] as num).toInt(),
+        textTokens: (j['text_tokens'] as num?)?.toInt(),
+        imageTokens: (j['image_tokens'] as num?)?.toInt(),
+        audioTokens: (j['audio_tokens'] as num?)?.toInt(),
       );
 
-  final int textTokens;
-  final int imageTokens;
-  final int audioTokens;
+  final int? textTokens;
+  final int? imageTokens;
+  final int? audioTokens;
 
   Map<String, dynamic> toJson() => {
-        'text_tokens': textTokens,
-        'image_tokens': imageTokens,
-        'audio_tokens': audioTokens,
+        if (textTokens != null) 'text_tokens': textTokens,
+        if (imageTokens != null) 'image_tokens': imageTokens,
+        if (audioTokens != null) 'audio_tokens': audioTokens,
       };
 }
 
 /// Details about the input tokens used in a response.
 class ResponseInputTokenDetails {
   const ResponseInputTokenDetails({
-    required this.cachedTokens,
-    required this.textTokens,
-    required this.imageTokens,
-    required this.audioTokens,
+    this.cachedTokens,
+    this.textTokens,
+    this.imageTokens,
+    this.audioTokens,
     this.cachedTokensDetails,
   });
 
   factory ResponseInputTokenDetails.fromJson(Map<String, dynamic> j) => ResponseInputTokenDetails(
-        cachedTokens: (j['cached_tokens'] as num).toInt(),
-        textTokens: (j['text_tokens'] as num).toInt(),
-        imageTokens: (j['image_tokens'] as num).toInt(),
-        audioTokens: (j['audio_tokens'] as num).toInt(),
+        cachedTokens: (j['cached_tokens'] as num?)?.toInt(),
+        textTokens: (j['text_tokens'] as num?)?.toInt(),
+        imageTokens: (j['image_tokens'] as num?)?.toInt(),
+        audioTokens: (j['audio_tokens'] as num?)?.toInt(),
         cachedTokensDetails:
             j['cached_tokens_details'] == null ? null : CachedTokenDetails.fromJson(j['cached_tokens_details'] as Map<String, dynamic>),
       );
 
-  final int cachedTokens;
-  final int textTokens;
-  final int imageTokens;
-  final int audioTokens;
+  final int? cachedTokens;
+  final int? textTokens;
+  final int? imageTokens;
+  final int? audioTokens;
   final CachedTokenDetails? cachedTokensDetails;
 
   Map<String, dynamic> toJson() => {
-        'cached_tokens': cachedTokens,
-        'text_tokens': textTokens,
-        'image_tokens': imageTokens,
-        'audio_tokens': audioTokens,
+        if (cachedTokens != null) 'cached_tokens': cachedTokens,
+        if (textTokens != null) 'text_tokens': textTokens,
+        if (imageTokens != null) 'image_tokens': imageTokens,
+        if (audioTokens != null) 'audio_tokens': audioTokens,
         if (cachedTokensDetails != null) 'cached_tokens_details': cachedTokensDetails!.toJson(),
       };
 }
@@ -2058,21 +2074,21 @@ class ResponseInputTokenDetails {
 /// Details about the output tokens used in a response.
 class ResponseOutputTokenDetails {
   const ResponseOutputTokenDetails({
-    required this.textTokens,
-    required this.audioTokens,
+    this.textTokens,
+    this.audioTokens,
   });
 
   factory ResponseOutputTokenDetails.fromJson(Map<String, dynamic> j) => ResponseOutputTokenDetails(
-        textTokens: (j['text_tokens'] as num).toInt(),
-        audioTokens: (j['audio_tokens'] as num).toInt(),
+        textTokens: (j['text_tokens'] as num?)?.toInt(),
+        audioTokens: (j['audio_tokens'] as num?)?.toInt(),
       );
 
-  final int textTokens;
-  final int audioTokens;
+  final int? textTokens;
+  final int? audioTokens;
 
   Map<String, dynamic> toJson() => {
-        'text_tokens': textTokens,
-        'audio_tokens': audioTokens,
+        if (textTokens != null) 'text_tokens': textTokens,
+        if (audioTokens != null) 'audio_tokens': audioTokens,
       };
 }
 
@@ -2162,7 +2178,9 @@ class RealtimeResponse {
       audio: json['audio'] == null ? null : ResponseAudioOptions.fromJson(json['audio']),
       usage: json['usage'] == null ? null : RealtimeResponseUsage.fromJson(json['usage']),
       conversationId: json['conversation_id'] as String?,
-      outputModalities: (json['output_modalities'] as List?)?.map((m) => Modality.fromJson(m)).toList(),
+      outputModalities: _validateRealtimeOutputModalities(
+        (json['output_modalities'] as List?)?.map((m) => Modality.fromJson(m)).toList(),
+      ),
       maxOutputTokens: json['max_output_tokens'],
       parallelToolCalls: json['parallel_tool_calls'] as bool?,
       reasoning: json['reasoning'] == null ? null : RealtimeReasoningOptions.fromJson(json['reasoning'] as Map<String, dynamic>),
@@ -2193,7 +2211,8 @@ class RealtimeResponse {
         if (audio != null) 'audio': audio!.toJson(),
         if (usage != null) 'usage': usage!.toJson(),
         if (conversationId != null) 'conversation_id': conversationId,
-        if (outputModalities != null) 'output_modalities': outputModalities!.map((m) => m.toJson()).toList(),
+        if (outputModalities != null)
+          'output_modalities': _validateRealtimeOutputModalities(outputModalities)!.map((m) => m.toJson()).toList(),
         if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
         if (parallelToolCalls != null) 'parallel_tool_calls': parallelToolCalls,
         if (reasoning != null) 'reasoning': reasoning!.toJson(),
@@ -3720,7 +3739,7 @@ class RealtimeSession extends BaseRealtimeSession {
   RealtimeSession({
     super.id,
     super.model,
-    this.outputModalities,
+    List<Modality>? outputModalities,
     this.audio,
     super.instructions,
     super.tools,
@@ -3733,7 +3752,8 @@ class RealtimeSession extends BaseRealtimeSession {
     this.include,
     this.parallelToolCalls,
     this.reasoning,
-  }) : super(object: 'realtime.session');
+  })  : outputModalities = _validateRealtimeOutputModalities(outputModalities),
+        super(object: 'realtime.session');
 
   final dynamic maxOutputTokens;
 
