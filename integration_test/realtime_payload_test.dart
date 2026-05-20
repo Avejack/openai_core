@@ -373,6 +373,122 @@ void main() {
     expect(parsed.tokenLimits?.postInstructions, equals(8000));
   });
 
+  test('realtime model validators keep translation models on dedicated APIs',
+      () {
+    expect(
+      () =>
+          validateRealtimeConversationModel(RealtimeModel.gptRealtimeTranslate),
+      throwsArgumentError,
+    );
+    expect(
+      () => validateRealtimeConversationModel(RealtimeModel.gptRealtimeWhisper),
+      throwsArgumentError,
+    );
+    expect(
+      () => validateRealtimeTranslationModel(RealtimeModel.gptRealtime2),
+      throwsArgumentError,
+    );
+    expect(
+      () =>
+          validateRealtimeTranslationModel(RealtimeModel.gptRealtimeTranslate),
+      returnsNormally,
+    );
+  });
+
+  test('standard realtime client secrets reject translation session payloads',
+      () async {
+    final client = OpenAIClient(
+      apiKey: 'test-key',
+      httpClient: MockClient((request) async {
+        fail('request should not be sent for a translation session');
+      }),
+    );
+
+    expect(
+      () => client.createRealtimeClientSecret(
+        model: RealtimeModel.gptRealtimeTranslate.toJson(),
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => client.createRealtimeClientSecret(
+        sessionJson: {'type': 'translation'},
+      ),
+      throwsArgumentError,
+    );
+
+    client.close();
+  });
+
+  test(
+      'createRealtimeTranslationClientSecret uses dedicated endpoint and safety header',
+      () async {
+    late Uri requestUrl;
+    late Map<String, String> requestHeaders;
+    late Map<String, dynamic> requestBody;
+    final client = OpenAIClient(
+      apiKey: 'test-key',
+      httpClient: MockClient((request) async {
+        requestUrl = request.url;
+        requestHeaders = request.headers;
+        requestBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'value': 'ek_test',
+            'expires_at': 123,
+            'session': {
+              'type': 'translation',
+              'id': 'sess_test',
+              'expires_at': 123,
+              'model': 'gpt-realtime-translate',
+              'audio': {
+                'input': {
+                  'transcription': {'model': 'gpt-realtime-whisper'},
+                  'noise_reduction': null,
+                },
+                'output': {'language': 'es'},
+              },
+            },
+          }),
+          200,
+        );
+      }),
+    );
+
+    final secret = await client.createRealtimeTranslationClientSecret(
+      expiresAfterSeconds: 600,
+      safetyIdentifier: 'user_hash',
+      inputAudioNoiseReduction: const NoiseReduction.disabled(),
+      inputAudioTranscription:
+          const InputAudioTranscription(model: AudioModel.gptRealtimeWhisper),
+      outputLanguage: 'es',
+    );
+
+    expect(requestUrl.path, equals('/v1/realtime/translations/client_secrets'));
+    expect(requestHeaders['OpenAI-Safety-Identifier'], equals('user_hash'));
+    expect(requestBody['expires_after'],
+        equals({'anchor': 'created_at', 'seconds': 600}));
+    expect(requestBody['session'], {
+      'model': 'gpt-realtime-translate',
+      'audio': {
+        'input': {
+          'noise_reduction': null,
+          'transcription': {'model': 'gpt-realtime-whisper'},
+        },
+        'output': {'language': 'es'},
+      },
+    });
+
+    final session = secret.session as RealtimeTranslationSession;
+    expect(secret.value, equals('ek_test'));
+    expect(session.id, equals('sess_test'));
+    expect(session.expiresAt, equals(123));
+    expect(session.model, equals(RealtimeModel.gptRealtimeTranslate));
+    expect(session.audio?.output?.language, equals('es'));
+
+    client.close();
+  });
+
   test('translation session events use dedicated event shapes', () {
     final update = SessionUpdateEvent(
       session: RealtimeTranslationSession(
@@ -401,8 +517,24 @@ void main() {
       'type': 'session.output_audio.delta',
       'event_id': 'evt_test',
       'delta': 'AAAA',
-    });
+      'elapsed_ms': 1200,
+      'sample_rate': 24000,
+      'channels': 1,
+      'format': 'pcm16',
+    }) as TranslationOutputAudioDeltaEvent;
     expect(outputAudio, isA<TranslationOutputAudioDeltaEvent>());
+    expect(outputAudio.elapsedMs, equals(1200));
+    expect(outputAudio.sampleRate, equals(24000));
+    expect(outputAudio.channels, equals(1));
+    expect(outputAudio.format, equals('pcm16'));
+
+    final outputTranscript = RealtimeEvent.fromJson({
+      'type': 'session.output_transcript.delta',
+      'event_id': 'evt_text',
+      'delta': 'hola',
+      'elapsed_ms': 1400,
+    }) as TranslationOutputTranscriptDeltaEvent;
+    expect(outputTranscript.elapsedMs, equals(1400));
 
     final close = RealtimeEvent.fromJson({'type': 'session.close'});
     expect(close, isA<TranslationSessionCloseEvent>());

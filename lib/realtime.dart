@@ -211,6 +211,26 @@ class RealtimeModel extends JsonEnum {
   static RealtimeModel fromJson(String raw) => RealtimeModel(raw);
 }
 
+void validateRealtimeConversationModel(RealtimeModel model) {
+  if (model == RealtimeModel.gptRealtimeTranslate || model == RealtimeModel.gptRealtimeWhisper) {
+    throw ArgumentError.value(
+      model.toJson(),
+      'model',
+      'Use createRealtimeTranslationWebsocket for gpt-realtime-translate and audio.input.transcription for gpt-realtime-whisper.',
+    );
+  }
+}
+
+void validateRealtimeTranslationModel(RealtimeModel model) {
+  if (model != RealtimeModel.gptRealtimeTranslate) {
+    throw ArgumentError.value(
+      model.toJson(),
+      'model',
+      'Realtime translation WebSockets require gpt-realtime-translate.',
+    );
+  }
+}
+
 class RealtimeReasoningOptions {
   const RealtimeReasoningOptions({this.effort});
 
@@ -360,6 +380,7 @@ extension RealtimeAPI on OpenAIClient {
     RealtimeTruncation? truncation, // "auto" or {type:"retention_ratio", retention_ratio:0.5}
     double? temperature,
   }) async {
+    if (model != null) validateRealtimeConversationModel(model);
     final session = <String, dynamic>{
       'type': type.toJson(),
       if (model != null) 'model': model.toJson(),
@@ -453,6 +474,7 @@ extension RealtimeAPI on OpenAIClient {
     Map<String, dynamic>? prompt, // {id, variables?, version?}
     dynamic truncation, // "auto" or {type:"retention_ratio", retention_ratio:0.5}
   }) async {
+    if (model != null) validateRealtimeConversationModel(model);
     final payload = <String, dynamic>{
       'type': sessionType, // must be "realtime"
       if (model != null) 'model': model.toJson(),
@@ -531,6 +553,7 @@ extension RealtimeAPI on OpenAIClient {
     // Expiration policy
     int? expiresAfterSeconds, // 10..7200 (2h). Server default: 600 (10min)
     String expiresAfterAnchor = 'created_at',
+    String? safetyIdentifier,
 
     // Provide a fully-formed session payload if you need full control.
     Map<String, dynamic>? sessionJson,
@@ -561,6 +584,18 @@ extension RealtimeAPI on OpenAIClient {
   }) async {
     if (expiresAfterSeconds != null && (expiresAfterSeconds < 10 || expiresAfterSeconds > 7200)) {
       throw ArgumentError('expiresAfterSeconds must be between 10 and 7200 seconds.');
+    }
+    if (sessionType == 'translation' || model == RealtimeModel.gptRealtimeTranslate.toJson()) {
+      throw ArgumentError('Use createRealtimeTranslationClientSecret for Realtime translation sessions.');
+    }
+    if (model == RealtimeModel.gptRealtimeWhisper.toJson()) {
+      throw ArgumentError('Use audio.input.transcription.model for gpt-realtime-whisper.');
+    }
+    if (sessionJson != null &&
+        (sessionJson['type'] == 'translation' ||
+            sessionJson['model'] == RealtimeModel.gptRealtimeTranslate.toJson() ||
+            sessionJson['model'] == RealtimeModel.gptRealtimeWhisper.toJson())) {
+      throw ArgumentError('Use the dedicated Realtime Translation or audio transcription configuration for this model.');
     }
 
     // Build payload
@@ -627,9 +662,78 @@ extension RealtimeAPI on OpenAIClient {
 
     payload['session'] = session;
 
-    final res = await postJson('/realtime/client_secrets', payload);
+    final res = await postJson(
+      '/realtime/client_secrets',
+      payload,
+      headers: {if (safetyIdentifier != null) 'OpenAI-Safety-Identifier': safetyIdentifier},
+    );
 
     // The reference returns 201 Created (but accept 200 just in case).
+    if (res.statusCode == 201 || res.statusCode == 200) {
+      return CreateRealtimeClientSecretResponse.fromJson(jsonDecode(res.body));
+    }
+    throw OpenAIRequestException.fromHttpResponse(res);
+  }
+
+  /// Create an ephemeral client secret for the Realtime Translation API.
+  ///
+  /// POST /v1/realtime/translations/client_secrets
+  Future<CreateRealtimeClientSecretResponse> createRealtimeTranslationClientSecret({
+    int? expiresAfterSeconds,
+    String expiresAfterAnchor = 'created_at',
+    String? safetyIdentifier,
+    Map<String, dynamic>? sessionJson,
+    RealtimeModel model = RealtimeModel.gptRealtimeTranslate,
+    NoiseReduction? inputAudioNoiseReduction,
+    InputAudioTranscription? inputAudioTranscription,
+    String? outputLanguage,
+  }) async {
+    if (sessionJson == null || sessionJson.isEmpty) {
+      validateRealtimeTranslationModel(model);
+    } else if (sessionJson['model'] != null && sessionJson['model'] != RealtimeModel.gptRealtimeTranslate.toJson()) {
+      throw ArgumentError('Realtime translation client secrets require gpt-realtime-translate.');
+    }
+    if (expiresAfterSeconds != null && (expiresAfterSeconds < 10 || expiresAfterSeconds > 7200)) {
+      throw ArgumentError('expiresAfterSeconds must be between 10 and 7200 seconds.');
+    }
+
+    final payload = <String, dynamic>{};
+    if (expiresAfterSeconds != null || expiresAfterAnchor != 'created_at') {
+      payload['expires_after'] = {
+        'anchor': expiresAfterAnchor,
+        if (expiresAfterSeconds != null) 'seconds': expiresAfterSeconds,
+      };
+    }
+
+    Map<String, dynamic> session = sessionJson ?? {};
+    if (session.isEmpty) {
+      session = {'model': model.toJson()};
+
+      final audio = <String, dynamic>{};
+      final input = <String, dynamic>{};
+      if (inputAudioNoiseReduction != null) {
+        input['noise_reduction'] = inputAudioNoiseReduction.toJson();
+      }
+      if (inputAudioTranscription != null) {
+        input['transcription'] = inputAudioTranscription.toJson();
+      }
+      if (input.isNotEmpty) audio['input'] = input;
+
+      final output = <String, dynamic>{};
+      if (outputLanguage != null) output['language'] = outputLanguage;
+      if (output.isNotEmpty) audio['output'] = output;
+
+      if (audio.isNotEmpty) session['audio'] = audio;
+    }
+
+    payload['session'] = session;
+
+    final res = await postJson(
+      '/realtime/translations/client_secrets',
+      payload,
+      headers: {if (safetyIdentifier != null) 'OpenAI-Safety-Identifier': safetyIdentifier},
+    );
+
     if (res.statusCode == 201 || res.statusCode == 200) {
       return CreateRealtimeClientSecretResponse.fromJson(jsonDecode(res.body));
     }
@@ -2234,16 +2338,19 @@ abstract class TranslationDeltaEvent extends RealtimeEvent {
     super.type, {
     required this.delta,
     this.eventId,
+    this.elapsedMs,
   });
 
   final String delta;
   final String? eventId;
+  final int? elapsedMs;
 
   @override
   Map<String, dynamic> toJson() => {
         'type': type,
         if (eventId != null) 'event_id': eventId,
         'delta': delta,
+        if (elapsedMs != null) 'elapsed_ms': elapsedMs,
       };
 }
 
@@ -2251,11 +2358,13 @@ class TranslationInputTranscriptDeltaEvent extends TranslationDeltaEvent {
   const TranslationInputTranscriptDeltaEvent({
     required super.delta,
     super.eventId,
+    super.elapsedMs,
   }) : super('session.input_transcript.delta');
 
   factory TranslationInputTranscriptDeltaEvent.fromJson(Map<String, dynamic> j) => TranslationInputTranscriptDeltaEvent(
         eventId: j['event_id'] as String?,
         delta: j['delta'] as String,
+        elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
       );
 }
 
@@ -2263,11 +2372,13 @@ class TranslationOutputTranscriptDeltaEvent extends TranslationDeltaEvent {
   const TranslationOutputTranscriptDeltaEvent({
     required super.delta,
     super.eventId,
+    super.elapsedMs,
   }) : super('session.output_transcript.delta');
 
   factory TranslationOutputTranscriptDeltaEvent.fromJson(Map<String, dynamic> j) => TranslationOutputTranscriptDeltaEvent(
         eventId: j['event_id'] as String?,
         delta: j['delta'] as String,
+        elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
       );
 }
 
@@ -2275,12 +2386,32 @@ class TranslationOutputAudioDeltaEvent extends TranslationDeltaEvent {
   const TranslationOutputAudioDeltaEvent({
     required super.delta,
     super.eventId,
+    super.elapsedMs,
+    this.sampleRate,
+    this.channels,
+    this.format,
   }) : super('session.output_audio.delta');
 
   factory TranslationOutputAudioDeltaEvent.fromJson(Map<String, dynamic> j) => TranslationOutputAudioDeltaEvent(
         eventId: j['event_id'] as String?,
         delta: j['delta'] as String,
+        elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
+        sampleRate: (j['sample_rate'] as num?)?.toInt(),
+        channels: (j['channels'] as num?)?.toInt(),
+        format: j['format'] as String?,
       );
+
+  final int? sampleRate;
+  final int? channels;
+  final String? format;
+
+  @override
+  Map<String, dynamic> toJson() => super.toJson()
+    ..addAll({
+      if (sampleRate != null) 'sample_rate': sampleRate,
+      if (channels != null) 'channels': channels,
+      if (format != null) 'format': format,
+    });
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -3690,19 +3821,25 @@ class RealtimeTranscriptionSession extends BaseRealtimeSession {
 class RealtimeTranslationSession extends BaseRealtimeSession {
   RealtimeTranslationSession({
     super.id,
+    super.model,
+    this.expiresAt,
     this.audio,
   }) : super(object: 'realtime.translation_session');
 
   factory RealtimeTranslationSession.fromJson(Map<String, dynamic> j) => RealtimeTranslationSession(
         id: j['id'] as String?,
+        model: j['model'] == null ? null : RealtimeModel.fromJson(j['model'] as String),
+        expiresAt: (j['expires_at'] as num?)?.toInt(),
         audio: j['audio'] == null ? null : RealtimeSessionAudio.fromJson(j['audio'] as Map<String, dynamic>),
       );
 
+  final int? expiresAt;
   final RealtimeSessionAudio? audio;
 
   @override
   Map<String, dynamic> toJson() => super.toJson()
     ..addAll({
+      if (expiresAt != null) 'expires_at': expiresAt,
       if (audio != null) 'audio': audio!.toJson(),
     });
 }

@@ -14,6 +14,13 @@ extension RealtimeWebSocket on OpenAIClient {
       String? projectId,
       String? safetyIdentifier,
       List<RealtimeFunctionToolHandler>? initialTools}) async {
+    validateRealtimeConversationModel(model);
+    if (safetyIdentifier != null) {
+      throw UnsupportedError(
+        'Browser WebSockets cannot send OpenAI-Safety-Identifier. Bind it when creating the client secret on the server.',
+      );
+    }
+
     final url = baseUrl.resolve("realtime").replace(
         scheme: baseUrl.scheme.replaceFirst("http", "ws"),
         queryParameters: {if (callId != null) "call_id": callId, "model": model.toJson()});
@@ -36,6 +43,13 @@ extension RealtimeWebSocket on OpenAIClient {
     String? projectId,
     String? safetyIdentifier,
   }) async {
+    validateRealtimeTranslationModel(model);
+    if (safetyIdentifier != null) {
+      throw UnsupportedError(
+        'Browser WebSockets cannot send OpenAI-Safety-Identifier. Bind it when creating the translation client secret on the server.',
+      );
+    }
+
     final url = baseUrl.resolve("realtime/translations").replace(
       scheme: baseUrl.scheme.replaceFirst("http", "ws"),
       queryParameters: {"model": model.toJson()},

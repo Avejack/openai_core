@@ -14,6 +14,7 @@ extension RealtimeIO on OpenAIClient {
       String? projectId,
       String? safetyIdentifier,
       List<RealtimeFunctionToolHandler>? initialTools}) async {
+    validateRealtimeConversationModel(model);
     final url = baseUrl.resolve("realtime").replace(
         scheme: baseUrl.scheme.replaceFirst("http", "ws"),
         queryParameters: {if (callId != null) "call_id": callId, "model": model.toJson()});
@@ -43,6 +44,7 @@ extension RealtimeIO on OpenAIClient {
     String? projectId,
     String? safetyIdentifier,
   }) async {
+    validateRealtimeTranslationModel(model);
     final url = baseUrl.resolve("realtime/translations").replace(
       scheme: baseUrl.scheme.replaceFirst("http", "ws"),
       queryParameters: {"model": model.toJson()},
