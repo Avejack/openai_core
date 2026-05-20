@@ -8,18 +8,15 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 extension RealtimeWebSocket on OpenAIClient {
   Future<WebsocketRealtimeSessionController> createRealtimeWebsocket(
       {required String token,
-      RealtimeModel model = RealtimeModel.gptRealtime,
+      RealtimeModel model = RealtimeModel.gptRealtime2,
       String? callId,
       String? orgId,
       String? projectId,
-      String? safetyIdentifier}) async {
+      String? safetyIdentifier,
+      List<RealtimeFunctionToolHandler>? initialTools}) async {
     final url = baseUrl.resolve("realtime").replace(
         scheme: baseUrl.scheme.replaceFirst("http", "ws"),
         queryParameters: {if (callId != null) "call_id": callId, "model": model.toJson()});
-
-    final headers = getHeaders({});
-
-    headers!["Authorization"] = "Bearer " + token;
 
     final ws = await WebSocketChannel.connect(url, protocols: [
       "realtime",
@@ -27,10 +24,31 @@ extension RealtimeWebSocket on OpenAIClient {
       "openai-insecure-api-key." + token,
       if (orgId != null) "openai-organization." + orgId,
       if (projectId != null) "openai-project." + projectId,
-      if (safetyIdentifier != null) "openai-safety-identifier." + safetyIdentifier,
     ]);
 
-    return WebsocketRealtimeSessionController(webSocket: ws, initialTools: []);
+    return WebsocketRealtimeSessionController(webSocket: ws, initialTools: initialTools);
+  }
+
+  Future<WebsocketRealtimeSessionController> createRealtimeTranslationWebsocket({
+    required String token,
+    RealtimeModel model = RealtimeModel.gptRealtimeTranslate,
+    String? orgId,
+    String? projectId,
+    String? safetyIdentifier,
+  }) async {
+    final url = baseUrl.resolve("realtime/translations").replace(
+      scheme: baseUrl.scheme.replaceFirst("http", "ws"),
+      queryParameters: {"model": model.toJson()},
+    );
+
+    final ws = await WebSocketChannel.connect(url, protocols: [
+      "realtime",
+      "openai-insecure-api-key." + token,
+      if (orgId != null) "openai-organization." + orgId,
+      if (projectId != null) "openai-project." + projectId,
+    ]);
+
+    return WebsocketRealtimeSessionController(webSocket: ws);
   }
 }
 

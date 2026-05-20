@@ -43,6 +43,18 @@ class Eagerness extends JsonEnum {
   static Eagerness fromJson(String raw) => Eagerness(raw);
 }
 
+class InputAudioTranscriptionDelay extends JsonEnum {
+  static const minimal = InputAudioTranscriptionDelay('minimal');
+  static const low = InputAudioTranscriptionDelay('low');
+  static const medium = InputAudioTranscriptionDelay('medium');
+  static const high = InputAudioTranscriptionDelay('high');
+  static const xhigh = InputAudioTranscriptionDelay('xhigh');
+
+  const InputAudioTranscriptionDelay(super.value);
+
+  static InputAudioTranscriptionDelay fromJson(String raw) => InputAudioTranscriptionDelay(raw);
+}
+
 class Modality extends JsonEnum {
   static const audio = Modality('audio');
   static const text = Modality('text');
@@ -80,25 +92,28 @@ class NoiseReduction {
 }
 
 class InputAudioTranscription {
-  const InputAudioTranscription({this.model, this.language, this.prompt}) : isDisabled = false;
+  const InputAudioTranscription({this.model, this.language, this.prompt, this.delay}) : isDisabled = false;
   const InputAudioTranscription.disabled()
       : model = null,
         language = null,
         prompt = null,
+        delay = null,
         isDisabled = true;
 
   factory InputAudioTranscription.fromJson(dynamic j) {
     if (j == null) return const InputAudioTranscription.disabled();
     return InputAudioTranscription(
-      model: AudioModel.fromJson(j['model']),
+      model: j['model'] == null ? null : AudioModel.fromJson(j['model'] as String),
       language: j['language'],
       prompt: j['prompt'],
+      delay: j['delay'] == null ? null : InputAudioTranscriptionDelay.fromJson(j['delay'] as String),
     );
   }
 
   final AudioModel? model;
   final String? language;
   final String? prompt;
+  final InputAudioTranscriptionDelay? delay;
   final bool isDisabled;
 
   dynamic toJson() {
@@ -107,6 +122,7 @@ class InputAudioTranscription {
       if (model != null) 'model': model!.toJson(),
       if (language != null) 'language': language,
       if (prompt != null) 'prompt': prompt,
+      if (delay != null) 'delay': delay!.toJson(),
     };
   }
 }
@@ -195,6 +211,20 @@ class RealtimeModel extends JsonEnum {
   static RealtimeModel fromJson(String raw) => RealtimeModel(raw);
 }
 
+class RealtimeReasoningOptions {
+  const RealtimeReasoningOptions({this.effort});
+
+  factory RealtimeReasoningOptions.fromJson(Map<String, dynamic> json) => RealtimeReasoningOptions(
+        effort: json['effort'] == null ? null : ReasoningEffort.fromJson(json['effort'] as String),
+      );
+
+  final ReasoningEffort? effort;
+
+  Map<String, dynamic> toJson() => {
+        if (effort != null) 'effort': effort!.toJson(),
+      };
+}
+
 /// Result of POST /v1/realtime/calls
 ///
 /// - [sdpAnswer] is the raw SDP answer returned in the response body.
@@ -253,22 +283,40 @@ class RealtimeTruncationDisabled extends RealtimeTruncation {
   }
 }
 
+class RealtimeTruncationTokenLimits {
+  const RealtimeTruncationTokenLimits({this.postInstructions});
+
+  factory RealtimeTruncationTokenLimits.fromJson(Map<String, dynamic> json) => RealtimeTruncationTokenLimits(
+        postInstructions: (json['post_instructions'] as num?)?.toInt(),
+      );
+
+  final int? postInstructions;
+
+  Map<String, dynamic> toJson() => {
+        if (postInstructions != null) 'post_instructions': postInstructions,
+      };
+}
+
 class RealtimeTruncationRatio extends RealtimeTruncation {
-  const RealtimeTruncationRatio({required this.ratio});
+  const RealtimeTruncationRatio({required this.ratio, this.tokenLimits});
 
   factory RealtimeTruncationRatio.fromJson(Map<String, dynamic> json) {
     return RealtimeTruncationRatio(
       ratio: (json['retention_ratio'] as num).toDouble(),
+      tokenLimits:
+          json['token_limits'] == null ? null : RealtimeTruncationTokenLimits.fromJson(json['token_limits'] as Map<String, dynamic>),
     );
   }
 
   final double ratio;
+  final RealtimeTruncationTokenLimits? tokenLimits;
 
   @override
   dynamic toJson() {
     return {
       "type": "retention_ratio",
       "retention_ratio": ratio,
+      if (tokenLimits != null) "token_limits": tokenLimits!.toJson(),
     };
   }
 }
@@ -304,6 +352,8 @@ extension RealtimeAPI on OpenAIClient {
     RealtimeSessionAudio? audio, // input/output audio config
     List<RealtimeFunctionTool>? tools,
     ToolChoice? toolChoice,
+    bool? parallelToolCalls,
+    RealtimeReasoningOptions? reasoning,
     Tracing? tracing, // "auto" or object
     List<String>? include, // e.g. ["item.input_audio_transcription.logprobs"]
     Map<String, dynamic>? prompt, // {id, variables?, version?}
@@ -318,6 +368,8 @@ extension RealtimeAPI on OpenAIClient {
       if (outputModalities != null) 'output_modalities': outputModalities.map((m) => m.toJson()).toList(),
       if (tools != null) 'tools': tools.map((t) => t.toJson()).toList(),
       if (toolChoice != null) 'tool_choice': toolChoice.toJson(),
+      if (parallelToolCalls != null) 'parallel_tool_calls': parallelToolCalls,
+      if (reasoning != null) 'reasoning': reasoning.toJson(),
       if (tracing != null) 'tracing': tracing.toJson(),
       if (include != null) 'include': include,
       if (prompt != null) 'prompt': prompt,
@@ -393,6 +445,8 @@ extension RealtimeAPI on OpenAIClient {
     // Tools & guidance
     List<RealtimeFunctionTool>? tools,
     ToolChoice? toolChoice,
+    bool? parallelToolCalls,
+    RealtimeReasoningOptions? reasoning,
     dynamic maxOutputTokens, // int | "inf"
     List<String>? include, // e.g. ["item.input_audio_transcription.logprobs"]
     Tracing? tracing, // "auto" or object
@@ -407,6 +461,8 @@ extension RealtimeAPI on OpenAIClient {
       if (outputModalities != null) 'output_modalities': outputModalities.map((m) => m.toJson()).toList(),
       if (tools != null) 'tools': tools.map((t) => t.toJson()).toList(),
       if (toolChoice != null) 'tool_choice': toolChoice.toJson(),
+      if (parallelToolCalls != null) 'parallel_tool_calls': parallelToolCalls,
+      if (reasoning != null) 'reasoning': reasoning.toJson(),
       if (include != null) 'include': include,
       if (tracing != null) 'tracing': tracing.toJson(),
       if (prompt != null) 'prompt': prompt,
@@ -494,6 +550,8 @@ extension RealtimeAPI on OpenAIClient {
     dynamic maxOutputTokens, // int | "inf"
     List<RealtimeFunctionTool>? tools,
     ToolChoice? toolChoice,
+    bool? parallelToolCalls,
+    RealtimeReasoningOptions? reasoning,
     Tracing? tracing,
     // Detection/transcription knobs
     TurnDetection? turnDetection,
@@ -525,6 +583,8 @@ extension RealtimeAPI on OpenAIClient {
       if (maxOutputTokens != null) session['max_output_tokens'] = maxOutputTokens;
       if (tools != null) session['tools'] = tools.map((t) => t.toJson()).toList();
       if (toolChoice != null) session['tool_choice'] = toolChoice.toJson();
+      if (parallelToolCalls != null) session['parallel_tool_calls'] = parallelToolCalls;
+      if (reasoning != null) session['reasoning'] = reasoning.toJson();
       if (tracing != null) session['tracing'] = tracing.toJson();
 
       // Modalities: For realtime sessions, server defaults to ["audio"].
@@ -738,6 +798,10 @@ abstract class RealtimeEvent {
       /* ── client → server ─────────────────────────────────────────────── */
       case 'session.update':
         return SessionUpdateEvent.fromJson(j);
+      case 'session.input_audio_buffer.append':
+        return TranslationInputAudioBufferAppendEvent.fromJson(j);
+      case 'session.close':
+        return TranslationSessionCloseEvent.fromJson(j);
       case 'input_audio_buffer.append':
         return InputAudioBufferAppendEvent.fromJson(j);
       case 'input_audio_buffer.commit':
@@ -765,6 +829,14 @@ abstract class RealtimeEvent {
         return SessionCreatedEvent.fromJson(j);
       case 'session.updated':
         return SessionUpdatedEvent.fromJson(j);
+      case 'session.closed':
+        return TranslationSessionClosedEvent.fromJson(j);
+      case 'session.input_transcript.delta':
+        return TranslationInputTranscriptDeltaEvent.fromJson(j);
+      case 'session.output_transcript.delta':
+        return TranslationOutputTranscriptDeltaEvent.fromJson(j);
+      case 'session.output_audio.delta':
+        return TranslationOutputAudioDeltaEvent.fromJson(j);
 
       case 'rate_limits.updated':
         return RateLimitsUpdatedEvent.fromJson(j);
@@ -916,6 +988,19 @@ class RealtimeUnknownEvent extends RealtimeEvent {
   Map<String, dynamic> toJson() => payload;
 }
 
+BaseRealtimeSession parseRealtimeSession(Map<String, dynamic> sessionJson, {bool defaultToTranslation = false}) {
+  return switch (sessionJson['type'] as String?) {
+    'realtime' => RealtimeSession.fromJson(sessionJson),
+    'transcription' => RealtimeTranscriptionSession.fromJson(sessionJson),
+    'translation' => RealtimeTranslationSession.fromJson(sessionJson),
+    null when sessionJson['object'] == 'realtime.session' => RealtimeSession.fromJson({...sessionJson, 'type': 'realtime'}),
+    null when sessionJson['object'] == 'realtime.transcription_session' =>
+      RealtimeTranscriptionSession.fromJson({...sessionJson, 'type': 'transcription'}),
+    null when defaultToTranslation => RealtimeTranslationSession.fromJson(sessionJson),
+    _ => throw FormatException('Unexpected realtime session type "${sessionJson['type']}".'),
+  };
+}
+
 /* ────────────────────────────────────────────────────────────────────────── */
 /*  Item-level events: retrieve · truncate · delete                          */
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -1007,23 +1092,10 @@ class SessionUpdateEvent extends RealtimeEvent {
 
   factory SessionUpdateEvent.fromJson(Map<String, dynamic> j) {
     final sessionJson = j['session'] as Map<String, dynamic>;
-    final sessionType = sessionJson['type'] as String?;
-
-    final BaseRealtimeSession session;
-    switch (sessionType) {
-      case 'realtime':
-        session = RealtimeSession.fromJson(sessionJson);
-        break;
-      case 'transcription':
-        session = RealtimeTranscriptionSession.fromJson(sessionJson);
-        break;
-      default:
-        throw ArgumentError('Unknown session type "$sessionType" in session.update event');
-    }
 
     return SessionUpdateEvent(
       eventId: j['event_id'] as String?,
-      session: session,
+      session: parseRealtimeSession(sessionJson, defaultToTranslation: true),
     );
   }
 
@@ -1085,6 +1157,58 @@ class InputAudioBufferAppendEvent extends RealtimeEvent {
       );
     }
   }
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  Translation session client events                                        */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+class TranslationInputAudioBufferAppendEvent extends RealtimeEvent {
+  TranslationInputAudioBufferAppendEvent({
+    required this.audioB64,
+    this.eventId,
+  }) : super('session.input_audio_buffer.append') {
+    _checkSize(audioB64);
+  }
+
+  factory TranslationInputAudioBufferAppendEvent.fromJson(Map<String, dynamic> j) => TranslationInputAudioBufferAppendEvent(
+        audioB64: j['audio'] as String,
+        eventId: j['event_id'] as String?,
+      );
+
+  final String audioB64;
+  final String? eventId;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'audio': audioB64,
+        if (eventId != null) 'event_id': eventId,
+      };
+
+  static const int _maxB64Len = 20971520;
+
+  void _checkSize(String b64) {
+    if (b64.length > _maxB64Len) {
+      throw ArgumentError(
+        'audio payload exceeds 15 MiB limit (base-64 length ${b64.length} > $_maxB64Len)',
+      );
+    }
+  }
+}
+
+class TranslationSessionCloseEvent extends RealtimeEvent {
+  TranslationSessionCloseEvent({this.eventId}) : super('session.close');
+
+  factory TranslationSessionCloseEvent.fromJson(Map<String, dynamic> j) => TranslationSessionCloseEvent(eventId: j['event_id'] as String?);
+
+  final String? eventId;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        if (eventId != null) 'event_id': eventId,
+      };
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -1499,6 +1623,8 @@ class RealtimeResponseOptions {
     this.prompt,
     this.toolChoice,
     this.tools,
+    this.parallelToolCalls,
+    this.reasoning,
   });
 
   /* ---------- factory fromJson ---------- */
@@ -1519,6 +1645,8 @@ class RealtimeResponseOptions {
         prompt: j['prompt'] == null ? null : Prompt.fromJson(j['prompt']),
         toolChoice: j['tool_choice'] == null ? null : ToolChoice.fromJson(j['tool_choice']),
         tools: j['tools'] == null ? null : (j['tools'] as List).cast<Map<String, dynamic>>().map(RealtimeTool.fromJson).toList(),
+        parallelToolCalls: j['parallel_tool_calls'] as bool?,
+        reasoning: j['reasoning'] == null ? null : RealtimeReasoningOptions.fromJson(j['reasoning'] as Map<String, dynamic>),
       );
 
   /* ---------- data ---------- */
@@ -1532,6 +1660,8 @@ class RealtimeResponseOptions {
   final Prompt? prompt;
   final ToolChoice? toolChoice;
   final List<RealtimeTool>? tools;
+  final bool? parallelToolCalls;
+  final RealtimeReasoningOptions? reasoning;
 
   /* ---------- serialise ---------- */
   Map<String, dynamic> toJson() => {
@@ -1545,6 +1675,8 @@ class RealtimeResponseOptions {
         if (prompt != null) 'prompt': prompt!.toJson(),
         if (toolChoice != null) 'tool_choice': toolChoice!.toJson(),
         if (tools != null) 'tools': tools!.map((t) => t.toJson()).toList(),
+        if (parallelToolCalls != null) 'parallel_tool_calls': parallelToolCalls,
+        if (reasoning != null) 'reasoning': reasoning!.toJson(),
       };
 }
 
@@ -1879,6 +2011,8 @@ class RealtimeResponse {
     this.conversationId,
     this.outputModalities,
     this.maxOutputTokens,
+    this.parallelToolCalls,
+    this.reasoning,
   });
 
   factory RealtimeResponse.fromJson(Map<String, dynamic> json) {
@@ -1894,6 +2028,8 @@ class RealtimeResponse {
       conversationId: json['conversation_id'] as String?,
       outputModalities: (json['output_modalities'] as List?)?.map((m) => Modality.fromJson(m)).toList(),
       maxOutputTokens: json['max_output_tokens'],
+      parallelToolCalls: json['parallel_tool_calls'] as bool?,
+      reasoning: json['reasoning'] == null ? null : RealtimeReasoningOptions.fromJson(json['reasoning'] as Map<String, dynamic>),
     );
   }
 
@@ -1908,6 +2044,8 @@ class RealtimeResponse {
   final String? conversationId;
   final List<Modality>? outputModalities;
   final dynamic maxOutputTokens;
+  final bool? parallelToolCalls;
+  final RealtimeReasoningOptions? reasoning;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -1921,6 +2059,8 @@ class RealtimeResponse {
         if (conversationId != null) 'conversation_id': conversationId,
         if (outputModalities != null) 'output_modalities': outputModalities!.map((m) => m.toJson()).toList(),
         if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
+        if (parallelToolCalls != null) 'parallel_tool_calls': parallelToolCalls,
+        if (reasoning != null) 'reasoning': reasoning!.toJson(),
       };
 }
 
@@ -2026,11 +2166,11 @@ class SessionCreatedEvent extends RealtimeEvent {
   /* factory (JSON → object) */
   factory SessionCreatedEvent.fromJson(Map<String, dynamic> j) => SessionCreatedEvent(
         eventId: j['event_id'],
-        session: RealtimeSession.fromJson(j['session'] as Map<String, dynamic>),
+        session: parseRealtimeSession(j['session'] as Map<String, dynamic>, defaultToTranslation: true),
       );
 
   final String eventId; // unique server event ID
-  final RealtimeSession session; // default session configuration
+  final BaseRealtimeSession session; // default session configuration
 
   /* object → JSON */
   @override
@@ -2054,11 +2194,11 @@ class SessionUpdatedEvent extends RealtimeEvent {
   /* JSON → object */
   factory SessionUpdatedEvent.fromJson(Map<String, dynamic> j) => SessionUpdatedEvent(
         eventId: j['event_id'],
-        session: RealtimeSession.fromJson(j['session'] as Map<String, dynamic>),
+        session: parseRealtimeSession(j['session'] as Map<String, dynamic>, defaultToTranslation: true),
       );
 
   final String eventId; // unique server event ID
-  final RealtimeSession session; // full effective configuration after update
+  final BaseRealtimeSession session; // full effective configuration after update
 
   /* object → JSON */
   @override
@@ -2067,6 +2207,80 @@ class SessionUpdatedEvent extends RealtimeEvent {
         'event_id': eventId,
         'session': session.toJson(),
       };
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/*  Translation session server events                                        */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+class TranslationSessionClosedEvent extends RealtimeEvent {
+  TranslationSessionClosedEvent({required this.eventId}) : super('session.closed');
+
+  factory TranslationSessionClosedEvent.fromJson(Map<String, dynamic> j) => TranslationSessionClosedEvent(
+        eventId: j['event_id'] as String,
+      );
+
+  final String eventId;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'event_id': eventId,
+      };
+}
+
+abstract class TranslationDeltaEvent extends RealtimeEvent {
+  const TranslationDeltaEvent(
+    super.type, {
+    required this.delta,
+    this.eventId,
+  });
+
+  final String delta;
+  final String? eventId;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        if (eventId != null) 'event_id': eventId,
+        'delta': delta,
+      };
+}
+
+class TranslationInputTranscriptDeltaEvent extends TranslationDeltaEvent {
+  const TranslationInputTranscriptDeltaEvent({
+    required super.delta,
+    super.eventId,
+  }) : super('session.input_transcript.delta');
+
+  factory TranslationInputTranscriptDeltaEvent.fromJson(Map<String, dynamic> j) => TranslationInputTranscriptDeltaEvent(
+        eventId: j['event_id'] as String?,
+        delta: j['delta'] as String,
+      );
+}
+
+class TranslationOutputTranscriptDeltaEvent extends TranslationDeltaEvent {
+  const TranslationOutputTranscriptDeltaEvent({
+    required super.delta,
+    super.eventId,
+  }) : super('session.output_transcript.delta');
+
+  factory TranslationOutputTranscriptDeltaEvent.fromJson(Map<String, dynamic> j) => TranslationOutputTranscriptDeltaEvent(
+        eventId: j['event_id'] as String?,
+        delta: j['delta'] as String,
+      );
+}
+
+class TranslationOutputAudioDeltaEvent extends TranslationDeltaEvent {
+  const TranslationOutputAudioDeltaEvent({
+    required super.delta,
+    super.eventId,
+  }) : super('session.output_audio.delta');
+
+  factory TranslationOutputAudioDeltaEvent.fromJson(Map<String, dynamic> j) => TranslationOutputAudioDeltaEvent(
+        eventId: j['event_id'] as String?,
+        delta: j['delta'] as String,
+      );
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -3065,6 +3279,7 @@ class RealtimeResponseFunctionCallArgumentsDoneEvent extends RealtimeEvent {
     required this.outputIndex,
     required this.callId,
     required this.argumentsJson, // final arguments JSON string
+    this.name,
   }) : super('response.function_call_arguments.done');
 
   factory RealtimeResponseFunctionCallArgumentsDoneEvent.fromJson(Map<String, dynamic> j) => RealtimeResponseFunctionCallArgumentsDoneEvent(
@@ -3074,6 +3289,7 @@ class RealtimeResponseFunctionCallArgumentsDoneEvent extends RealtimeEvent {
         outputIndex: j['output_index'] as int,
         callId: j['call_id'] as String,
         argumentsJson: j['arguments'] as String,
+        name: j['name'] as String?,
       );
 
   final String eventId;
@@ -3082,6 +3298,7 @@ class RealtimeResponseFunctionCallArgumentsDoneEvent extends RealtimeEvent {
   final int outputIndex;
   final String callId;
   final String argumentsJson; // complete args JSON
+  final String? name;
 
   @override
   Map<String, dynamic> toJson() => {
@@ -3091,6 +3308,7 @@ class RealtimeResponseFunctionCallArgumentsDoneEvent extends RealtimeEvent {
         'item_id': itemId,
         'output_index': outputIndex,
         'call_id': callId,
+        if (name != null) 'name': name,
         'arguments': argumentsJson,
       };
 }
@@ -3291,18 +3509,7 @@ class CreateRealtimeClientSecretResponse {
       });
     }
 
-    final sessionType = sessionJson['type'] as String?;
-    final BaseRealtimeSession session;
-    switch (sessionType) {
-      case 'realtime':
-        session = RealtimeSession.fromJson(sessionJson);
-        break;
-      case 'transcription':
-        session = RealtimeTranscriptionSession.fromJson(sessionJson);
-        break;
-      default:
-        throw FormatException('Unexpected client secret response: unknown session type "$sessionType".');
-    }
+    final session = parseRealtimeSession(sessionJson);
 
     return CreateRealtimeClientSecretResponse(value: value, expiresAt: expiresAt, session: session);
   }
@@ -3361,6 +3568,8 @@ class RealtimeSession extends BaseRealtimeSession {
     this.truncation,
     this.prompt,
     this.include,
+    this.parallelToolCalls,
+    this.reasoning,
   }) : super(object: 'realtime.session');
 
   final dynamic maxOutputTokens;
@@ -3370,6 +3579,8 @@ class RealtimeSession extends BaseRealtimeSession {
   final RealtimeTruncation? truncation;
   final Prompt? prompt;
   final List<String>? include;
+  final bool? parallelToolCalls;
+  final RealtimeReasoningOptions? reasoning;
 
   RealtimeSession copyWith({
     String? id,
@@ -3386,6 +3597,8 @@ class RealtimeSession extends BaseRealtimeSession {
     RealtimeTruncation? truncation,
     Prompt? prompt,
     List<String>? include,
+    bool? parallelToolCalls,
+    RealtimeReasoningOptions? reasoning,
   }) {
     return RealtimeSession(
       id: id ?? this.id,
@@ -3400,6 +3613,8 @@ class RealtimeSession extends BaseRealtimeSession {
       truncation: truncation ?? this.truncation,
       prompt: prompt ?? this.prompt,
       include: include ?? this.include,
+      parallelToolCalls: parallelToolCalls ?? this.parallelToolCalls,
+      reasoning: reasoning ?? this.reasoning,
     );
   }
 
@@ -3422,6 +3637,8 @@ class RealtimeSession extends BaseRealtimeSession {
         truncation: j['truncation'] == null ? null : RealtimeTruncation.fromJson(j['truncation']),
         prompt: j['prompt'] == null ? null : Prompt.fromJson(j['prompt']),
         include: (j['include'] as List?)?.cast<String>(),
+        parallelToolCalls: j['parallel_tool_calls'] as bool?,
+        reasoning: j['reasoning'] == null ? null : RealtimeReasoningOptions.fromJson(j['reasoning'] as Map<String, dynamic>),
       );
 
   @override
@@ -3434,20 +3651,22 @@ class RealtimeSession extends BaseRealtimeSession {
       if (truncation != null) 'truncation': truncation!.toJson(),
       if (prompt != null) 'prompt': prompt!.toJson(),
       if (include != null) 'include': include,
+      if (parallelToolCalls != null) 'parallel_tool_calls': parallelToolCalls,
+      if (reasoning != null) 'reasoning': reasoning!.toJson(),
     });
 }
 
 /// Transcription-only realtime session.
 class RealtimeTranscriptionSession extends BaseRealtimeSession {
   RealtimeTranscriptionSession({
-    required super.id,
+    super.id,
     this.expiresAt,
     this.include,
     this.audio,
   }) : super(object: 'realtime.transcription_session');
 
   factory RealtimeTranscriptionSession.fromJson(Map<String, dynamic> j) => RealtimeTranscriptionSession(
-        id: j['id'] as String,
+        id: j['id'] as String?,
         expiresAt: (j['expires_at'] as num?)?.toInt(),
         include: (j['include'] as List?)?.cast<String>(),
         audio: j['audio'] == null ? null : RealtimeSessionAudio.fromJson(j['audio'] as Map<String, dynamic>),
@@ -3463,6 +3682,27 @@ class RealtimeTranscriptionSession extends BaseRealtimeSession {
       'type': 'transcription',
       if (expiresAt != null) 'expires_at': expiresAt,
       if (include != null) 'include': include,
+      if (audio != null) 'audio': audio!.toJson(),
+    });
+}
+
+/// Dedicated live-translation session configuration.
+class RealtimeTranslationSession extends BaseRealtimeSession {
+  RealtimeTranslationSession({
+    super.id,
+    this.audio,
+  }) : super(object: 'realtime.translation_session');
+
+  factory RealtimeTranslationSession.fromJson(Map<String, dynamic> j) => RealtimeTranslationSession(
+        id: j['id'] as String?,
+        audio: j['audio'] == null ? null : RealtimeSessionAudio.fromJson(j['audio'] as Map<String, dynamic>),
+      );
+
+  final RealtimeSessionAudio? audio;
+
+  @override
+  Map<String, dynamic> toJson() => super.toJson()
+    ..addAll({
       if (audio != null) 'audio': audio!.toJson(),
     });
 }
@@ -3513,17 +3753,19 @@ class RealtimeSessionAudioInput {
 }
 
 class RealtimeSessionAudioOutput {
-  const RealtimeSessionAudioOutput({this.format, this.speed, this.voice});
+  const RealtimeSessionAudioOutput({this.format, this.speed, this.voice, this.language});
 
   final AudioFormat? format;
   final double? speed;
   final SpeechVoice? voice;
+  final String? language;
 
   Map<String, dynamic> toJson() {
     return {
       if (format != null) "format": format?.toJson(),
       if (speed != null) "speed": speed,
       if (voice != null) "voice": voice?.toJson(),
+      if (language != null) "language": language,
     };
   }
 
@@ -3532,6 +3774,7 @@ class RealtimeSessionAudioOutput {
       voice: j['voice'] == null ? null : SpeechVoice.fromJson(j['voice']),
       format: j['format'] == null ? null : AudioFormat.fromJson(j['format']),
       speed: (j['speed'] as num?)?.toDouble(),
+      language: j['language'] as String?,
     );
   }
 }

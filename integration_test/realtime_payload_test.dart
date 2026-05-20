@@ -7,6 +7,7 @@ import 'package:test/test.dart';
 import '../lib/audio.dart';
 import '../lib/openai_client.dart';
 import '../lib/realtime.dart';
+import '../lib/responses.dart';
 
 void main() {
   test(
@@ -206,7 +207,7 @@ void main() {
       sessionType: 'transcription',
       inputAudioFormat: const AudioFormatPcm(),
       inputAudioTranscription:
-          const InputAudioTranscription(model: AudioModel.whisper1),
+          const InputAudioTranscription(model: AudioModel.gptRealtimeWhisper),
     );
 
     final session = requestBody['session'] as Map<String, dynamic>;
@@ -219,5 +220,191 @@ void main() {
     expect(input, isNot(contains('turn_detection')));
 
     client.close();
+  });
+
+  test('InputAudioTranscription supports realtime whisper delay', () {
+    const transcription = InputAudioTranscription(
+      model: AudioModel.gptRealtimeWhisper,
+      language: 'en',
+      delay: InputAudioTranscriptionDelay.low,
+    );
+
+    expect(transcription.toJson(), {
+      'model': 'gpt-realtime-whisper',
+      'language': 'en',
+      'delay': 'low',
+    });
+
+    final parsed = InputAudioTranscription.fromJson({
+      'model': 'gpt-realtime-whisper',
+      'language': 'en',
+      'delay': 'xhigh',
+    });
+
+    expect(parsed.model, equals(AudioModel.gptRealtimeWhisper));
+    expect(parsed.delay, equals(InputAudioTranscriptionDelay.xhigh));
+  });
+
+  test('session events parse transcription sessions', () {
+    final created = RealtimeEvent.fromJson({
+      'type': 'session.created',
+      'event_id': 'evt_test',
+      'session': {
+        'type': 'transcription',
+        'object': 'realtime.transcription_session',
+        'id': 'sess_test',
+        'audio': {
+          'input': {
+            'format': {'type': 'audio/pcm', 'rate': 24000},
+            'transcription': {
+              'model': 'gpt-realtime-whisper',
+              'delay': 'medium',
+            },
+          },
+        },
+      },
+    });
+
+    expect(created, isA<SessionCreatedEvent>());
+    final session = (created as SessionCreatedEvent).session;
+    expect(session, isA<RealtimeTranscriptionSession>());
+    final transcriptionSession = session as RealtimeTranscriptionSession;
+    expect(transcriptionSession.audio?.input?.transcription?.model,
+        equals(AudioModel.gptRealtimeWhisper));
+    expect(transcriptionSession.audio?.input?.transcription?.delay,
+        equals(InputAudioTranscriptionDelay.medium));
+  });
+
+  test('realtime reasoning and parallel tool call options serialize', () {
+    final session = RealtimeSession(
+      model: RealtimeModel.gptRealtime2,
+      reasoning: const RealtimeReasoningOptions(effort: ReasoningEffort.low),
+      parallelToolCalls: true,
+    );
+
+    expect(session.toJson(), containsPair('model', 'gpt-realtime-2'));
+    expect(session.toJson(), containsPair('parallel_tool_calls', true));
+    expect(session.toJson()['reasoning'], equals({'effort': 'low'}));
+
+    final response = RealtimeResponseOptions(
+      reasoning: const RealtimeReasoningOptions(effort: ReasoningEffort.high),
+      parallelToolCalls: false,
+    );
+
+    expect(response.toJson(), containsPair('parallel_tool_calls', false));
+    expect(response.toJson()['reasoning'], equals({'effort': 'high'}));
+  });
+
+  test('createRealtimeClientSecret includes reasoning and parallel_tool_calls',
+      () async {
+    late Map<String, dynamic> requestBody;
+    final client = OpenAIClient(
+      apiKey: 'test-key',
+      httpClient: MockClient((request) async {
+        requestBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'value': 'ek_test',
+            'expires_at': 123,
+            'session': {
+              'type': 'realtime',
+              'object': 'realtime.session',
+              'id': 'sess_test',
+              'model': 'gpt-realtime-2',
+              'parallel_tool_calls': true,
+              'reasoning': {'effort': 'low'},
+            },
+          }),
+          200,
+        );
+      }),
+    );
+
+    final secret = await client.createRealtimeClientSecret(
+      model: RealtimeModel.gptRealtime2.toJson(),
+      parallelToolCalls: true,
+      reasoning: const RealtimeReasoningOptions(effort: ReasoningEffort.low),
+    );
+
+    final session = requestBody['session'] as Map<String, dynamic>;
+    expect(session['parallel_tool_calls'], isTrue);
+    expect(session['reasoning'], equals({'effort': 'low'}));
+    expect((secret.session as RealtimeSession).reasoning?.effort,
+        equals(ReasoningEffort.low));
+
+    client.close();
+  });
+
+  test('function call arguments done preserves function name', () {
+    final event = RealtimeEvent.fromJson({
+      'type': 'response.function_call_arguments.done',
+      'event_id': 'evt_test',
+      'response_id': 'resp_test',
+      'item_id': 'item_test',
+      'output_index': 0,
+      'call_id': 'call_test',
+      'name': 'lookup',
+      'arguments': '{}',
+    }) as RealtimeResponseFunctionCallArgumentsDoneEvent;
+
+    expect(event.name, equals('lookup'));
+    expect(event.toJson(), containsPair('name', 'lookup'));
+  });
+
+  test('retention-ratio truncation supports post-instructions token limit', () {
+    const truncation = RealtimeTruncationRatio(
+      ratio: 0.5,
+      tokenLimits: RealtimeTruncationTokenLimits(postInstructions: 12000),
+    );
+
+    expect(truncation.toJson(), {
+      'type': 'retention_ratio',
+      'retention_ratio': 0.5,
+      'token_limits': {'post_instructions': 12000},
+    });
+
+    final parsed = RealtimeTruncation.fromJson({
+      'type': 'retention_ratio',
+      'retention_ratio': 0.75,
+      'token_limits': {'post_instructions': 8000},
+    }) as RealtimeTruncationRatio;
+
+    expect(parsed.ratio, equals(0.75));
+    expect(parsed.tokenLimits?.postInstructions, equals(8000));
+  });
+
+  test('translation session events use dedicated event shapes', () {
+    final update = SessionUpdateEvent(
+      session: RealtimeTranslationSession(
+        audio: RealtimeSessionAudio(
+          output: const RealtimeSessionAudioOutput(language: 'es'),
+        ),
+      ),
+    );
+
+    expect(update.toJson(), {
+      'type': 'session.update',
+      'session': {
+        'audio': {
+          'output': {'language': 'es'},
+        },
+      },
+    });
+
+    final append = TranslationInputAudioBufferAppendEvent(audioB64: 'AAAA');
+    expect(append.toJson(), {
+      'type': 'session.input_audio_buffer.append',
+      'audio': 'AAAA',
+    });
+
+    final outputAudio = RealtimeEvent.fromJson({
+      'type': 'session.output_audio.delta',
+      'event_id': 'evt_test',
+      'delta': 'AAAA',
+    });
+    expect(outputAudio, isA<TranslationOutputAudioDeltaEvent>());
+
+    final close = RealtimeEvent.fromJson({'type': 'session.close'});
+    expect(close, isA<TranslationSessionCloseEvent>());
   });
 }

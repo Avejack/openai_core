@@ -507,6 +507,7 @@ class AudioModel extends JsonEnum {
   static const whisper1 = AudioModel('whisper-1');
   static const gpt4oTranscribe = AudioModel('gpt-4o-transcribe');
   static const gpt4oMiniTranscribe = AudioModel('gpt-4o-mini-transcribe');
+  static const gptRealtimeWhisper = AudioModel('gpt-realtime-whisper');
 
   const AudioModel(super.value);
 

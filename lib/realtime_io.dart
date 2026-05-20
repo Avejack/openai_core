@@ -8,7 +8,7 @@ import 'realtime_session_controller.dart';
 extension RealtimeIO on OpenAIClient {
   Future<WebsocketRealtimeSessionController> createRealtimeWebsocket(
       {required String token,
-      RealtimeModel model = RealtimeModel.gptRealtime,
+      RealtimeModel model = RealtimeModel.gptRealtime2,
       String? callId,
       String? orgId,
       String? projectId,
@@ -34,6 +34,34 @@ extension RealtimeIO on OpenAIClient {
     final ws = await WebSocket.connect(url.toString(), headers: headers);
 
     return WebsocketRealtimeSessionController(webSocket: ws, initialTools: initialTools);
+  }
+
+  Future<WebsocketRealtimeSessionController> createRealtimeTranslationWebsocket({
+    required String token,
+    RealtimeModel model = RealtimeModel.gptRealtimeTranslate,
+    String? orgId,
+    String? projectId,
+    String? safetyIdentifier,
+  }) async {
+    final url = baseUrl.resolve("realtime/translations").replace(
+      scheme: baseUrl.scheme.replaceFirst("http", "ws"),
+      queryParameters: {"model": model.toJson()},
+    );
+
+    final headers = getHeaders({})!;
+    headers["Authorization"] = "Bearer " + token;
+    if (orgId != null) {
+      headers["OpenAI-Organization"] = orgId;
+    }
+    if (projectId != null) {
+      headers["OpenAI-Project"] = projectId;
+    }
+    if (safetyIdentifier != null) {
+      headers["OpenAI-Safety-Identifier"] = safetyIdentifier;
+    }
+
+    final ws = await WebSocket.connect(url.toString(), headers: headers);
+    return WebsocketRealtimeSessionController(webSocket: ws);
   }
 }
 

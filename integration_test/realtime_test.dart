@@ -72,7 +72,7 @@ void main() {
           'a=ssrc:695023795 msid:a17b71f2-adff-4f83-bbe0-66971381888b b7d477c9-fe13-43f4-8015-9f2c9d34744d',
           ''
         ].join('\r\n'),
-        model: RealtimeModel.gptRealtime,
+        model: RealtimeModel.gptRealtime2,
         outputModalities: const [Modality.audio],
         instructions: 'You are a test runner.',
         audio: RealtimeSessionAudio(
@@ -87,7 +87,7 @@ void main() {
 
     test('createRealtimeClientSecret() realtime session', () async {
       final secret = await client.createRealtimeClientSecret(
-        model: RealtimeModel.gptRealtime.toJson(),
+        model: RealtimeModel.gptRealtime2.toJson(),
         outputModalities: const [Modality.audio],
         instructions: 'You are a test runner.',
         voice: SpeechVoice.alloy,
@@ -109,7 +109,7 @@ void main() {
         sessionType: 'transcription',
         inputAudioFormat: const AudioFormatPcm(),
         inputAudioTranscription: const InputAudioTranscription(
-          model: AudioModel.whisper1,
+          model: AudioModel.gptRealtimeWhisper,
         ),
       );
 

@@ -47,7 +47,7 @@ void main() {
         // 1. Dial the realtime socket.
         wsCtrl = await client.createRealtimeWebsocket(
           token: apiKey,
-          model: RealtimeModel.gptRealtime,
+          model: RealtimeModel.gptRealtime2,
         );
 
         // 2. Listen for the very first two server-side events.
@@ -64,6 +64,7 @@ void main() {
         wsCtrl.send(
           RealtimeResponseCreateEvent(
             response: RealtimeResponseOptions(
+              outputModalities: const [Modality.text],
               input: [
                 RealtimeMessageItem(
                   role: "user",
@@ -75,8 +76,13 @@ void main() {
           ),
         );
 
-        await wsCtrl.serverEvents
-            .firstWhere((x) => x is ConversationItemAddedEvent);
+        await wsCtrl.serverEvents.firstWhere(
+          (x) =>
+              x is RealtimeResponseOutputTextDeltaEvent ||
+              x is RealtimeResponseOutputAudioDeltaEvent ||
+              x is RealtimeResponseOutputAudioTranscriptDeltaEvent ||
+              x is RealtimeResponseDoneEvent,
+        );
       },
     );
   });

@@ -16,7 +16,7 @@ class RealtimeSessionException implements Exception {
 }
 
 abstract class RealtimeSessionController {
-  RealtimeSessionController({RealtimeSession? session, List<RealtimeFunctionToolHandler>? initialTools}) : _session = session {
+  RealtimeSessionController({BaseRealtimeSession? session, List<RealtimeFunctionToolHandler>? initialTools}) : _session = session {
     _sub = serverEvents.listen(_handleSessionEvents);
     if (initialTools != null) {
       for (final tool in initialTools) {
@@ -55,8 +55,8 @@ abstract class RealtimeSessionController {
     }
   }
 
-  RealtimeSession? _session;
-  RealtimeSession? get session {
+  BaseRealtimeSession? _session;
+  BaseRealtimeSession? get session {
     return _session;
   }
 
@@ -96,7 +96,7 @@ abstract class RealtimeSessionController {
     updateSession(RealtimeSession(tools: [...this._tools.values.map((t) => t.metadata)]));
   }
 
-  void updateSession(RealtimeSession session) async {
+  void updateSession(BaseRealtimeSession session) async {
     final event = SessionUpdateEvent(session: session);
     send(event);
   }
