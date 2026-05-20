@@ -629,8 +629,11 @@ void main() {
     for (final type in const [
       'response.output_item.created',
       'response.text.delta',
+      'response.text.done',
       'response.audio.delta',
+      'response.audio.done',
       'response.audio_transcript.delta',
+      'response.audio_transcript.done',
     ]) {
       final event = RealtimeEvent.fromJson({'type': type});
 
