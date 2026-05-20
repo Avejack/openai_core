@@ -2683,8 +2683,8 @@ class ConversationItemInputAudioTranscriptionDeltaEvent extends RealtimeEvent {
   ConversationItemInputAudioTranscriptionDeltaEvent({
     required this.eventId,
     required this.itemId,
-    required this.contentIndex,
-    required this.delta,
+    this.contentIndex,
+    this.delta,
     this.logprobs,
   }) : super('conversation.item.input_audio_transcription.delta');
 
@@ -2692,15 +2692,15 @@ class ConversationItemInputAudioTranscriptionDeltaEvent extends RealtimeEvent {
       ConversationItemInputAudioTranscriptionDeltaEvent(
         eventId: j['event_id'] as String,
         itemId: j['item_id'] as String,
-        contentIndex: j['content_index'] as int,
-        delta: j['delta'] as String,
+        contentIndex: (j['content_index'] as num?)?.toInt(),
+        delta: j['delta'] as String?,
         logprobs: j['logprobs'] == null ? null : LogProbs.fromJson(j['logprobs']),
       );
 
   final String eventId;
   final String itemId;
-  final int contentIndex;
-  final String delta; // incremental ASR text
+  final int? contentIndex;
+  final String? delta; // incremental ASR text
   final LogProbs? logprobs; // optional token probs
 
   @override
@@ -2708,8 +2708,8 @@ class ConversationItemInputAudioTranscriptionDeltaEvent extends RealtimeEvent {
         'type': type,
         'event_id': eventId,
         'item_id': itemId,
-        'content_index': contentIndex,
-        'delta': delta,
+        if (contentIndex != null) 'content_index': contentIndex,
+        if (delta != null) 'delta': delta,
         if (logprobs != null) 'logprobs': logprobs!.toJson(),
       };
 }
