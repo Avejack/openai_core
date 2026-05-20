@@ -607,6 +607,9 @@ extension RealtimeAPI on OpenAIClient {
             sessionJson['model'] == RealtimeModel.gptRealtimeWhisper.toJson())) {
       throw ArgumentError('Use the dedicated Realtime Translation or audio transcription configuration for this model.');
     }
+    if (sessionJson == null && sessionType == 'transcription' && turnDetection != null && !turnDetection.isDisabled) {
+      throw ArgumentError('gpt-realtime-whisper transcription sessions require turn_detection to be omitted or disabled.');
+    }
 
     // Build payload
     final payload = <String, dynamic>{};

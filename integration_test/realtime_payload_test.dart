@@ -7,7 +7,20 @@ import 'package:test/test.dart';
 import '../lib/audio.dart';
 import '../lib/openai_client.dart';
 import '../lib/realtime.dart';
+import '../lib/realtime_session_controller.dart';
 import '../lib/responses.dart';
+
+class _TestRealtimeSessionController extends RealtimeSessionController {
+  _TestRealtimeSessionController({super.initialSession});
+
+  final sent = <RealtimeEvent>[];
+
+  @override
+  void send(RealtimeEvent event) {
+    sent.add(event);
+    super.send(event);
+  }
+}
 
 void main() {
   test(
@@ -421,6 +434,54 @@ void main() {
       () => validateRealtimeTranscriptionModel(RealtimeModel.gptRealtime2),
       throwsArgumentError,
     );
+  });
+
+  test('initial session configuration waits for session.updated', () async {
+    final controller = _TestRealtimeSessionController(
+      initialSession: RealtimeTranscriptionSession(
+        audio: RealtimeSessionAudio(
+          input: RealtimeSessionAudioInput(
+            transcription: const InputAudioTranscription(
+                model: AudioModel.gptRealtimeWhisper),
+          ),
+        ),
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    final initialUpdate = controller.clientEvents.firstWhere(
+      (event) => event is SessionUpdateEvent,
+    );
+    controller.serverEventsController.add(
+      SessionCreatedEvent(
+        eventId: 'evt_created',
+        session: RealtimeSession(id: 'sess_test'),
+      ),
+    );
+
+    final update = await initialUpdate.timeout(const Duration(seconds: 1))
+        as SessionUpdateEvent;
+    expect(update.session, isA<RealtimeTranscriptionSession>());
+
+    var completed = false;
+    controller.initialConfigurationComplete.then((_) {
+      completed = true;
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(completed, isFalse);
+
+    controller.serverEventsController.add(
+      SessionUpdatedEvent(
+        eventId: 'evt_updated',
+        session: update.session,
+      ),
+    );
+
+    await controller.initialConfigurationComplete.timeout(
+      const Duration(seconds: 1),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(completed, isTrue);
   });
 
   test('Realtime function tool parameters are optional', () {

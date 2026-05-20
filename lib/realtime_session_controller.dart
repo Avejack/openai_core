@@ -31,19 +31,35 @@ abstract class RealtimeSessionController {
       }
     }
 
-    _ready.future.then((_) {
-      if (initialSession != null) {
-        send(SessionUpdateEvent(session: initialSession));
-      }
-      if (initialTools != null) {
-        send(SessionUpdateEvent(session: RealtimeSession(tools: [...initialTools.map((t) => t.metadata)])));
+    _ready.future.then((_) async {
+      try {
+        if (initialSession != null) {
+          await _sendInitialSessionUpdate(initialSession);
+        }
+        if (initialTools != null) {
+          await _sendInitialSessionUpdate(RealtimeSession(tools: [...initialTools.map((t) => t.metadata)]));
+        }
+        if (!_initialConfigurationComplete.isCompleted) {
+          _initialConfigurationComplete.complete();
+        }
+      } catch (err, stackTrace) {
+        if (!_initialConfigurationComplete.isCompleted) {
+          _initialConfigurationComplete.completeError(err, stackTrace);
+        }
       }
     });
   }
 
   final Completer _ready = Completer();
+  final Completer<void> _initialConfigurationComplete = Completer<void>();
 
   late final StreamSubscription _sub;
+
+  Future<void> _sendInitialSessionUpdate(BaseRealtimeSession session) async {
+    final updated = serverEvents.where((event) => event is SessionUpdatedEvent).first;
+    send(SessionUpdateEvent(session: session));
+    await updated;
+  }
 
   void _handleSessionEvents(RealtimeEvent event) {
     if (event is SessionUpdatedEvent) {
@@ -66,6 +82,8 @@ abstract class RealtimeSessionController {
   BaseRealtimeSession? get session {
     return _session;
   }
+
+  Future<void> get initialConfigurationComplete => _initialConfigurationComplete.future;
 
   final Map<String, RealtimeFunctionToolHandler> _tools = {};
   Iterable<RealtimeFunctionToolHandler> get tools {

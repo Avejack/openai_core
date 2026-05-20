@@ -47,8 +47,8 @@ extension RealtimeIO on OpenAIClient {
     AudioFormat? inputAudioFormat,
     NoiseReduction? inputAudioNoiseReduction,
     InputAudioTranscription? inputAudioTranscription = const InputAudioTranscription(model: AudioModel.gptRealtimeWhisper),
-    TurnDetection? turnDetection,
     List<String>? include,
+    Duration configurationTimeout = const Duration(seconds: 30),
   }) async {
     validateRealtimeTranscriptionModel(model);
     final url = baseUrl.resolve("realtime").replace(
@@ -69,7 +69,7 @@ extension RealtimeIO on OpenAIClient {
     }
 
     final ws = await WebSocket.connect(url.toString(), headers: headers);
-    return WebsocketRealtimeSessionController(
+    final controller = WebsocketRealtimeSessionController(
       webSocket: ws,
       initialSession: RealtimeTranscriptionSession(
         include: include,
@@ -78,11 +78,17 @@ extension RealtimeIO on OpenAIClient {
             format: inputAudioFormat,
             noiseReduction: inputAudioNoiseReduction,
             transcription: inputAudioTranscription,
-            turnDetection: turnDetection,
           ),
         ),
       ),
     );
+    try {
+      await controller.initialConfigurationComplete.timeout(configurationTimeout);
+      return controller;
+    } catch (_) {
+      controller.dispose();
+      rethrow;
+    }
   }
 
   Future<WebsocketRealtimeSessionController> createRealtimeTranslationWebsocket({
