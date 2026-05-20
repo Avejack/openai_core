@@ -63,29 +63,52 @@ class ClientSecret {
 
 class NoiseReduction {
   const NoiseReduction({required this.type});
-  factory NoiseReduction.fromJson(Map<String, dynamic> j) => NoiseReduction(type: NoiseReductionType.fromJson(j['type']));
-  final NoiseReductionType type;
-  Map<String, dynamic> toJson() => {'type': type.toJson()};
+  const NoiseReduction.disabled() : type = null;
+
+  factory NoiseReduction.fromJson(dynamic j) {
+    if (j == null) return const NoiseReduction.disabled();
+    return NoiseReduction(type: NoiseReductionType.fromJson(j['type']));
+  }
+
+  final NoiseReductionType? type;
+  bool get isDisabled => type == null;
+
+  dynamic toJson() {
+    if (isDisabled) return null;
+    return {'type': type!.toJson()};
+  }
 }
 
 class InputAudioTranscription {
-  const InputAudioTranscription({this.model, this.language, this.prompt});
+  const InputAudioTranscription({this.model, this.language, this.prompt}) : isDisabled = false;
+  const InputAudioTranscription.disabled()
+      : model = null,
+        language = null,
+        prompt = null,
+        isDisabled = true;
 
-  factory InputAudioTranscription.fromJson(Map<String, dynamic> j) => InputAudioTranscription(
-        model: AudioModel.fromJson(j['model']),
-        language: j['language'],
-        prompt: j['prompt'],
-      );
+  factory InputAudioTranscription.fromJson(dynamic j) {
+    if (j == null) return const InputAudioTranscription.disabled();
+    return InputAudioTranscription(
+      model: AudioModel.fromJson(j['model']),
+      language: j['language'],
+      prompt: j['prompt'],
+    );
+  }
 
   final AudioModel? model;
   final String? language;
   final String? prompt;
+  final bool isDisabled;
 
-  Map<String, dynamic> toJson() => {
-        if (model != null) 'model': model!.toJson(),
-        if (language != null) 'language': language,
-        if (prompt != null) 'prompt': prompt,
-      };
+  dynamic toJson() {
+    if (isDisabled) return null;
+    return {
+      if (model != null) 'model': model!.toJson(),
+      if (language != null) 'language': language,
+      if (prompt != null) 'prompt': prompt,
+    };
+  }
 }
 
 class TurnDetection {
@@ -100,8 +123,18 @@ class TurnDetection {
     this.idleTimeoutMs,
   });
 
-  factory TurnDetection.fromJson(Map<String, dynamic>? j) {
-    if (j == null) return const TurnDetection(type: TurnDetectionType.serverVad);
+  const TurnDetection.disabled()
+      : type = null,
+        threshold = null,
+        prefixPaddingMs = null,
+        silenceDurationMs = null,
+        eagerness = null,
+        createResponse = null,
+        interruptResponse = null,
+        idleTimeoutMs = null;
+
+  factory TurnDetection.fromJson(dynamic j) {
+    if (j == null) return const TurnDetection.disabled();
     return TurnDetection(
       type: TurnDetectionType.fromJson(j['type']),
       threshold: (j['threshold'] as num?)?.toDouble(),
@@ -110,26 +143,31 @@ class TurnDetection {
       eagerness: j['eagerness'] == null ? null : Eagerness.fromJson(j['eagerness']),
       createResponse: j['create_response'],
       interruptResponse: j['interrupt_response'],
+      idleTimeoutMs: j['idle_timeout_ms'],
     );
   }
 
-  final TurnDetectionType type;
+  final TurnDetectionType? type;
   final double? threshold;
   final int? prefixPaddingMs, silenceDurationMs;
   final Eagerness? eagerness;
   final bool? createResponse, interruptResponse;
   final int? idleTimeoutMs;
+  bool get isDisabled => type == null;
 
-  Map<String, dynamic> toJson() => {
-        'type': type.toJson(),
-        if (threshold != null) 'threshold': threshold,
-        if (prefixPaddingMs != null) 'prefix_padding_ms': prefixPaddingMs,
-        if (silenceDurationMs != null) 'silence_duration_ms': silenceDurationMs,
-        if (eagerness != null) 'eagerness': eagerness!.toJson(),
-        if (createResponse != null) 'create_response': createResponse,
-        if (interruptResponse != null) 'interrupt_response': interruptResponse,
-        if (idleTimeoutMs != null) 'idle_timeout_ms': idleTimeoutMs,
-      };
+  dynamic toJson() {
+    if (isDisabled) return null;
+    return {
+      'type': type!.toJson(),
+      if (threshold != null) 'threshold': threshold,
+      if (prefixPaddingMs != null) 'prefix_padding_ms': prefixPaddingMs,
+      if (silenceDurationMs != null) 'silence_duration_ms': silenceDurationMs,
+      if (eagerness != null) 'eagerness': eagerness!.toJson(),
+      if (createResponse != null) 'create_response': createResponse,
+      if (interruptResponse != null) 'interrupt_response': interruptResponse,
+      if (idleTimeoutMs != null) 'idle_timeout_ms': idleTimeoutMs,
+    };
+  }
 }
 
 class RealtimeSessionType extends JsonEnum {
@@ -145,14 +183,6 @@ class RealtimeSessionType extends JsonEnum {
 class RealtimeModel extends JsonEnum {
   /// GA speech-in/speech-out model.
   static const gptRealtime = RealtimeModel('gpt-realtime');
-
-  /// Public preview model (speech + text).
-  static const gpt4oRealtimePreview = RealtimeModel('gpt-4o-realtime-preview');
-
-  static const gpt4oRealtimePreview_2025_06_03 = RealtimeModel("gpt-4o-realtime-preview-2025-06-03");
-
-  /// Same architecture, but text-only and slightly cheaper.
-  static const gpt4oRealtimeMiniPreview = RealtimeModel('gpt-4o-realtime-mini-preview');
 
   const RealtimeModel(super.value);
 
@@ -463,7 +493,7 @@ extension RealtimeAPI on OpenAIClient {
     // Detection/transcription knobs
     TurnDetection? turnDetection,
     NoiseReduction? inputAudioNoiseReduction,
-    InputAudioTranscription? inputAudioTranscription, // for transcription sessions
+    InputAudioTranscription? inputAudioTranscription,
     List<String>? include, // e.g. ["item.input_audio_transcription.logprobs"]
   }) async {
     if (expiresAfterSeconds != null && (expiresAfterSeconds < 10 || expiresAfterSeconds > 7200)) {
@@ -491,13 +521,13 @@ extension RealtimeAPI on OpenAIClient {
       if (tools != null) session['tools'] = tools.map((t) => t.toJson()).toList();
       if (toolChoice != null) session['tool_choice'] = toolChoice.toJson();
       if (tracing != null) session['tracing'] = tracing.toJson();
-      session['turn_detection'] = turnDetection == null ? null : turnDetection.toJson();
 
       // Modalities: For realtime sessions, server defaults to ["audio"].
       // You may set ["text"] to disable audio output (cannot request both).
       if (outputModalities != null && sessionType == 'realtime') {
         session['output_modalities'] = outputModalities.map((m) => m.toJson()).toList();
       }
+      if (include != null) session['include'] = include;
 
       // Audio block
       final audio = <String, dynamic>{};
@@ -507,6 +537,12 @@ extension RealtimeAPI on OpenAIClient {
       if (inputAudioFormat != null) input['format'] = inputAudioFormat.toJson();
       if (inputAudioNoiseReduction != null) {
         input['noise_reduction'] = inputAudioNoiseReduction.toJson();
+      }
+      if (inputAudioTranscription != null) {
+        input['transcription'] = inputAudioTranscription.toJson();
+      }
+      if (turnDetection != null) {
+        input['turn_detection'] = turnDetection.toJson();
       }
       if (input.isNotEmpty) audio['input'] = input;
 
@@ -518,11 +554,7 @@ extension RealtimeAPI on OpenAIClient {
         if (speed != null) output['speed'] = speed;
         if (output.isNotEmpty) audio['output'] = output;
       } else {
-        // Transcription-only session extras
-        if (include != null) session['include'] = include;
-        if (inputAudioTranscription != null) {
-          audio['transcription'] = inputAudioTranscription.toJson();
-        }
+        // Transcription sessions have no output audio block.
       }
 
       if (audio.isNotEmpty) session['audio'] = audio;
@@ -3197,7 +3229,7 @@ class CreateRealtimeClientSecretResponse {
 
   final String value;
   final int expiresAt;
-  final RealtimeSession session;
+  final BaseRealtimeSession session;
 
   factory CreateRealtimeClientSecretResponse.fromJson(Map<String, dynamic> j) {
     // Be lenient: support both top-level {value, expires_at} and nested {client_secret:{…}}
@@ -3212,11 +3244,20 @@ class CreateRealtimeClientSecretResponse {
       throw FormatException('Unexpected client secret response: missing session.');
     }
 
-    return CreateRealtimeClientSecretResponse(
-      value: value,
-      expiresAt: expiresAt,
-      session: RealtimeSession.fromJson(sessionJson),
-    );
+    final sessionType = sessionJson['type'] as String?;
+    final BaseRealtimeSession session;
+    switch (sessionType) {
+      case 'realtime':
+        session = RealtimeSession.fromJson(sessionJson);
+        break;
+      case 'transcription':
+        session = RealtimeTranscriptionSession.fromJson(sessionJson);
+        break;
+      default:
+        throw FormatException('Unexpected client secret response: unknown session type "$sessionType".');
+    }
+
+    return CreateRealtimeClientSecretResponse(value: value, expiresAt: expiresAt, session: session);
   }
 
   Map<String, dynamic> toJson() => {'value': value, 'expires_at': expiresAt, 'session': session.toJson()};
@@ -3405,16 +3446,16 @@ class RealtimeSessionAudioInput {
       if (format != null) "format": format?.toJson(),
       if (noiseReduction != null) "noise_reduction": noiseReduction?.toJson(),
       if (transcription != null) "transcription": transcription?.toJson(),
-      "turn_detection": turnDetection == null ? null : turnDetection?.toJson(),
+      if (turnDetection != null) "turn_detection": turnDetection?.toJson(),
     };
   }
 
   static RealtimeSessionAudioInput fromJson(Map<String, dynamic> j) {
     return RealtimeSessionAudioInput(
       format: j['format'] == null ? null : AudioFormat.fromJson(j['format']),
-      noiseReduction: j['noise_reduction'] == null ? null : NoiseReduction.fromJson(j['noise_reduction']),
-      turnDetection: j['turn_detection'] == null ? null : TurnDetection.fromJson(j['turn_detection']),
-      transcription: j['transcription'] == null ? null : InputAudioTranscription.fromJson(j['transcription']),
+      noiseReduction: j.containsKey('noise_reduction') ? NoiseReduction.fromJson(j['noise_reduction']) : null,
+      turnDetection: j.containsKey('turn_detection') ? TurnDetection.fromJson(j['turn_detection']) : null,
+      transcription: j.containsKey('transcription') ? InputAudioTranscription.fromJson(j['transcription']) : null,
     );
   }
 }

@@ -10,7 +10,6 @@ import 'package:test/test.dart';
 import '../lib/openai_client.dart';
 import '../lib/audio.dart'; // SpeechVoice, AudioModel, …
 import '../lib/realtime.dart'; // the code you pasted
-import '../lib/realtime_beta.dart';
 
 void main() {
   final apiKey = Platform.environment['OPENAI_API_KEY'];
@@ -74,7 +73,7 @@ void main() {
           ''
         ].join('\r\n'),
         model: RealtimeModel.gptRealtime,
-        outputModalities: const [Modality.text, Modality.audio],
+        outputModalities: const [Modality.audio],
         instructions: 'You are a test runner.',
         audio: RealtimeSessionAudio(
           output:
@@ -86,90 +85,40 @@ void main() {
       expect(session.callId, isNotNull);
     });
 
-    test('createRealtimeSession()', () async {
-      final session = await client.createRealtimeSession(
-        model: RealtimeModel.gpt4oRealtimePreview,
-        modalities: const [Modality.audio, Modality.text],
+    test('createRealtimeClientSecret() realtime session', () async {
+      final secret = await client.createRealtimeClientSecret(
+        model: RealtimeModel.gptRealtime.toJson(),
+        outputModalities: const [Modality.audio],
         instructions: 'You are a test runner.',
         voice: SpeechVoice.alloy,
-        temperature: 0.7,
         speed: 1.1,
         tracing: const TracingAuto(),
-        // keep the session cheap & tiny
-        maxResponseOutputTokens: 64,
+        maxOutputTokens: 64,
       );
 
+      final session = secret.session as RealtimeSession;
+
+      expect(secret.value, startsWith('ek_'));
       expect(session.id, startsWith('sess_'));
       expect(session.object, equals('realtime.session'));
-      expect(session.voice, equals(SpeechVoice.alloy));
-      expect(session.clientSecret, isNotNull,
-          reason: 'REST create should return an ephemeral key');
+      expect(session.audio?.output?.voice, equals(SpeechVoice.alloy));
     });
 
-    test('createRealtimeTranscriptionSession()', () async {
-      final tsession = await client.createRealtimeTranscriptionSession(
-        inputAudioFormat: BetaAudioFormat.pcm16,
+    test('createRealtimeClientSecret() transcription session', () async {
+      final secret = await client.createRealtimeClientSecret(
+        sessionType: 'transcription',
+        inputAudioFormat: const AudioFormatPcm(),
         inputAudioTranscription: const InputAudioTranscription(
           model: AudioModel.whisper1,
         ),
       );
 
+      final tsession = secret.session as RealtimeTranscriptionSession;
+
+      expect(secret.value, startsWith('ek_'));
       expect(tsession.id, startsWith('sess_'));
       expect(tsession.object, equals('realtime.transcription_session'));
-      expect(tsession.inputAudioFormat, equals(BetaAudioFormat.pcm16));
+      expect(tsession.audio?.input?.format?.type, equals('audio/pcm'));
     });
-
-    test('getRealtimeSDP()', () async {
-      // 1. create an assistant session just to get an api-key for the SDP call
-      final s = await client.createRealtimeSession(
-        model: RealtimeModel.gpt4oRealtimePreview,
-        modalities: const [Modality.audio, Modality.text],
-        tracing: const TracingDisabled(),
-      );
-
-      final sdpOffer = [
-        'v=0',
-        'o=- 0 0 IN IP4 127.0.0.1',
-        's=-',
-        't=0 0',
-
-        // Bundle & stream semantics
-        'a=group:BUNDLE 0',
-        'a=msid-semantic: WMS *',
-
-        // ---- media section ---------------------------------------------------
-        'm=audio 9 UDP/TLS/RTP/SAVPF 111',
-        'c=IN IP4 0.0.0.0',
-        'a=rtcp:9 IN IP4 0.0.0.0',
-
-        // ICE + DTLS (required)
-        'a=ice-ufrag:ufrag123',
-        'a=ice-pwd:pwdpwdpwdpwdpwdpwdpwdpwd',
-        'a=fingerprint:sha-256 '
-            '00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:'
-            '00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF',
-
-        // DTLS role
-        'a=setup:actpass',
-
-        // Stream identifiers
-        'a=mid:0',
-        'a=sendrecv',
-        'a=rtpmap:111 opus/48000/2',
-
-        // one SSRC just to keep parsers happy
-        'a=ssrc:1 cname:realtime_test',
-        '' // <— final CR-LF terminator
-      ].join('\r\n');
-
-      final sdpAnswer = await client.getRealtimeSDP(
-        model: RealtimeModel.gpt4oRealtimePreview,
-        sdp: sdpOffer,
-        ephemeralKey: s.clientSecret!.value,
-      );
-
-      expect(sdpAnswer, contains('v=0'),
-          reason: 'Should return a valid SDP blob');
-    }, timeout: const Timeout(Duration(minutes: 2)));
   });
 }

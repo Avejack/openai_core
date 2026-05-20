@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:openai_core/responses.dart';
-
 import 'realtime.dart';
+import 'responses.dart';
 
 class RealtimeSessionException implements Exception {
   RealtimeSessionException(this.error);

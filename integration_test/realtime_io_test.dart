@@ -44,10 +44,10 @@ void main() {
       'receives session.created ➜ conversation.created',
       timeout: const Timeout(Duration(seconds: 20)), // generous, but finite
       () async {
-        // 1. Dial the realtime socket (we use the public preview model here).
+        // 1. Dial the realtime socket.
         wsCtrl = await client.createRealtimeWebsocket(
           token: apiKey,
-          model: RealtimeModel.gpt4oRealtimePreview,
+          model: RealtimeModel.gptRealtime,
         );
 
         // 2. Listen for the very first two server-side events.
