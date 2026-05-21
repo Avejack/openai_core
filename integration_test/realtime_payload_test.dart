@@ -22,6 +22,26 @@ class _TestRealtimeSessionController extends RealtimeSessionController {
   }
 }
 
+class _LookupRealtimeFunctionToolHandler extends RealtimeFunctionToolHandler {
+  const _LookupRealtimeFunctionToolHandler({
+    bool autoCreateResponse = true,
+  }) : super(
+          metadata: const RealtimeFunctionTool(
+            name: 'lookup',
+            description: 'Lookup test data',
+          ),
+          autoCreateResponse: autoCreateResponse,
+        );
+
+  @override
+  Future<String> execute(
+    RealtimeSessionController controller,
+    Map<String, dynamic> arguments,
+  ) async {
+    return 'ok';
+  }
+}
+
 void main() {
   test(
       'RealtimeSessionAudioInput omits nullable fields unless explicitly disabled',
@@ -609,6 +629,56 @@ void main() {
     expect(item.callId, isNull);
     expect(item.toJson(), isNot(contains('call_id')));
     expect(() => item.output('ok'), throwsStateError);
+  });
+
+  test('Realtime function tool auto-requests a response by default', () async {
+    final controller = _TestRealtimeSessionController();
+    const tool = _LookupRealtimeFunctionToolHandler();
+    final handler = tool.getHandler(
+      RealtimeResponseOutputItemDoneEvent(
+        eventId: 'evt_done',
+        responseId: 'resp_test',
+        outputIndex: 0,
+        item: RealtimeFunctionCall(
+          id: 'item_call',
+          name: 'lookup',
+          arguments: '{}',
+          callId: 'call_test',
+          status: 'completed',
+        ),
+      ),
+    );
+
+    await handler!(controller);
+
+    expect(controller.sent, hasLength(2));
+    expect(controller.sent[0], isA<RealtimeConversationItemCreateEvent>());
+    expect(controller.sent[1], isA<RealtimeResponseCreateEvent>());
+  });
+
+  test('Realtime function tool can leave response creation to the caller',
+      () async {
+    final controller = _TestRealtimeSessionController();
+    const tool = _LookupRealtimeFunctionToolHandler(autoCreateResponse: false);
+    final handler = tool.getHandler(
+      RealtimeResponseOutputItemDoneEvent(
+        eventId: 'evt_done',
+        responseId: 'resp_test',
+        outputIndex: 0,
+        item: RealtimeFunctionCall(
+          id: 'item_call',
+          name: 'lookup',
+          arguments: '{}',
+          callId: 'call_test',
+          status: 'completed',
+        ),
+      ),
+    );
+
+    await handler!(controller);
+
+    expect(controller.sent, hasLength(1));
+    expect(controller.sent.single, isA<RealtimeConversationItemCreateEvent>());
   });
 
   test('Realtime response input supports top-level item references', () {

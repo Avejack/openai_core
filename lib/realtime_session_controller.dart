@@ -156,7 +156,14 @@ abstract class RealtimeToolHandler<TMetadata> {
 }
 
 abstract class RealtimeFunctionToolHandler extends RealtimeToolHandler<RealtimeFunctionTool> {
-  const RealtimeFunctionToolHandler({required super.metadata});
+  const RealtimeFunctionToolHandler({
+    required super.metadata,
+    this.autoCreateResponse = true,
+  });
+
+  /// Whether this handler should request a new response after sending the
+  /// function call output.
+  final bool autoCreateResponse;
 
   @override
   Future<void> Function(RealtimeSessionController controller)? getHandler(RealtimeEvent e) {
@@ -171,12 +178,16 @@ abstract class RealtimeFunctionToolHandler extends RealtimeToolHandler<RealtimeF
             try {
               final output = await _doCall(controller, item);
               controller.send(RealtimeConversationItemCreateEvent(item: output, previousItemId: item.id));
-              controller.send(RealtimeResponseCreateEvent(response: RealtimeResponseOptions()));
+              if (autoCreateResponse) {
+                controller.send(RealtimeResponseCreateEvent(response: RealtimeResponseOptions()));
+              }
             } catch (err) {
               controller.send(RealtimeConversationItemCreateEvent(
                   item: RealtimeFunctionCallOutput(callId: item.callId!, output: "Error: ${err}", status: "incomplete"),
                   previousItemId: item.id));
-              controller.send(RealtimeResponseCreateEvent(response: RealtimeResponseOptions()));
+              if (autoCreateResponse) {
+                controller.send(RealtimeResponseCreateEvent(response: RealtimeResponseOptions()));
+              }
             }
           }
         };
